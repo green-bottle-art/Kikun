@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-amikom-purple: #4C1D95;
+  --color-amikom-purple-hover: #3F0689;
+  --color-amikom-purple-tint: #F7EDFF;
+  --color-canvas: #F8FAFC;
+  --color-border-subtle: #E2E8F0;
+  --color-border-focus: #4C1D95;
+  --color-text-primary: #0F172A;
+  --color-text-muted: #64748B;
+  --color-success: #15803D;
+  --color-mint-dot: #10B981;
+  --color-mint-tint: #ECFDF5;
+  --color-mint-text: #065F46;
+  --color-green-tint: #F0FDF4;
+  --color-green-border: #BBF7D0;
+  --color-amber-tint: #FFFBEB;
+  --color-amber-border: #FDE68A;
+  --color-amber-text: #92400E;
+  --color-red-tint: #FEF2F2;
+  --color-red-border: #FECACA;
+  --color-red-text: #991B1B;
+  --color-lavender-tint: #F5F3FF;
+  --color-badge-upt-bg: #EEF2FF;
+  --color-badge-upt-text: #3730A3;
+  --color-badge-rektorat-bg: #FAF5FF;
+  --color-badge-rektorat-text: #6B21A8;
+
+  --color-light-primary: #4C1D95;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #F7EDFF;
+  --color-light-on-primary-container: #260059;
+  --color-light-surface: #F8FAFC;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #F8FAFC;
+  --color-light-surface-container: #F1F5F9;
+  --color-light-on-surface: #0F172A;
+  --color-light-on-surface-variant: #64748B;
+  --color-light-outline: #CBD5E1;
+  --color-light-outline-variant: #E2E8F0;
+  --color-light-error: #BA1A1A;
+  --color-light-on-error: #FFFFFF;
+
+  --font-headline: var(--font-mulish), sans-serif;
+  --font-title: var(--font-mulish), sans-serif;
+  --font-body: var(--font-instrument-sans), sans-serif;
+  --font-label: var(--font-instrument-sans), sans-serif;
+  --font-mono: var(--font-source-code-pro), monospace;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 12px;
+  --spacing-gutter-lg: 16px;
+  --spacing-gutter-xl: 24px;
+  --spacing-card-pad: 28px;
+  --spacing-section: 32px;
+  --spacing-page-margin: 24px;
+}
+
+body {
+  background-color: #F8FAFC;
+  color: #0F172A;
+  font-family: var(--font-instrument-sans), sans-serif;
+}
+
+@layer base {
+  :where(button, a, [role='button'], [role='tab'], input, select, textarea) {
+    @apply transition-all duration-200 ease-out;
+  }
+
+  :where(button:not(:disabled), [role='button'], [role='tab']):active {
+    scale: 0.98;
+  }
+}
