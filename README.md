@@ -35,3 +35,10 @@ Seluruh data kapasitas, luas ruangan, dan rincian fasilitas bersumber dari dokum
 * **Antarmuka & Animasi:** Tailwind CSS, shadcn/ui, Lucide Icons, Framer Motion
 * **Database & ORM:** Prisma ORM dengan SQLite (siap migrasi ke PostgreSQL)
 * **Dokumen & Utilitas:** `pdf-lib` (generator surat izin PDF), `qrcode` (QR verifikasi), `xlsx` (parsing data inventaris & ekspor laporan Excel)
+
+
+## Install
+* npm install
+* echo 'DATABASE_URL="file:./dev.db"' > .env (buat file .env)
+* npx prisma generate
+* npx prisma db push
