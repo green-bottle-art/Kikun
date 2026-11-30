@@ -10,6 +10,7 @@ datasource db {
 model User {
   id              String           @id @default(cuid())
   email           String           @unique
+  passwordHash    String
   name            String
   identifier      String
   role            String // MAHASISWA | DOSEN | ADMIN_DAAK | ADMIN_UPT_LAB | ADMIN_REKTORAT
@@ -90,6 +91,8 @@ model Room {
   capacity       Int
   areaSqm        Float
   facilitiesJson String
+  openingTime    String         @default("07:00")
+  closingTime    String         @default("21:00")
   isDosenOnly    Boolean        @default(false)
   imageUrl       String?
   schedules      MockSchedule[]
@@ -108,13 +111,13 @@ model MockSchedule {
 }
 
 model Booking {
-  id               String        @id @default(cuid())
-  bookingCode      String        @unique
+  id               String              @id @default(cuid())
+  bookingCode      String              @unique
   letterNumber     String?
   roomId           String
-  room             Room          @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  room             Room                @relation(fields: [roomId], references: [id], onDelete: Cascade)
   userId           String
-  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   authority        String // DAAK | UPT_LAB | REKTORAT
   bookingType      String // KELAS_PENGGANTI | ACARA_MAHASISWA | CUSTOM_UMUM | MEETING
   date             String // YYYY-MM-DD
@@ -127,21 +130,40 @@ model Booking {
   studyProgramId   String?
   courseId         String?
   classSectionId   String?
-  studyProgram     StudyProgram? @relation(fields: [studyProgramId], references: [id], onDelete: SetNull)
-  course           Course?       @relation(fields: [courseId], references: [id], onDelete: SetNull)
-  classSection     CourseClass?  @relation(fields: [classSectionId], references: [id], onDelete: SetNull)
-  participantCount Int           @default(30)
+  studyProgram     StudyProgram?       @relation(fields: [studyProgramId], references: [id], onDelete: SetNull)
+  course           Course?             @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  classSection     CourseClass?        @relation(fields: [classSectionId], references: [id], onDelete: SetNull)
+  participantCount Int                 @default(30)
   notes            String?
   attachmentName   String?
   attachmentUrl    String?
-  status           String        @default("PENDING") // PENDING | APPROVED | REJECTED
+  status           String              @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED
   verifierNote     String?
   verifiedBy       String?
   verifiedAt       DateTime?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  cancelReason     String?
+  cancelledBy      String?
+  cancelledAt      DateTime?
+  attachments      BookingAttachment[]
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
 
   @@index([studyProgramId])
   @@index([courseId])
   @@index([classSectionId])
+  @@index([roomId, date, status])
+  @@index([authority, status])
+}
+
+model BookingAttachment {
+  id         String   @id @default(cuid())
+  bookingId  String
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  fileName   String
+  storageKey String   @unique
+  mimeType   String
+  size       Int
+  createdAt  DateTime @default(now())
+
+  @@index([bookingId])
 }

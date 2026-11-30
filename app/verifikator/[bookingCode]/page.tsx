@@ -9,6 +9,7 @@ import {
   Calendar, User, Building2, Hash, FileText, Download, Shield
 } from 'lucide-react';
 import { formatIndonesianDate } from '@/lib/booking-utils';
+import VerifierDecisionActions from '@/components/VerifierDecisionActions';
 
 interface Props {
   params: Promise<{ bookingCode: string }>;
@@ -18,6 +19,7 @@ const STATUS_CONFIG = {
   PENDING: { label: 'Menunggu Verifikasi', color: 'text-amber-700 bg-amber-50 border-amber-200', icon: <AlertCircle className="w-5 h-5" /> },
   APPROVED: { label: 'Disetujui & Surat Diterbitkan', color: 'text-emerald-700 bg-emerald-50 border-emerald-200', icon: <CheckCircle className="w-5 h-5" /> },
   REJECTED: { label: 'Ditolak', color: 'text-red-700 bg-red-50 border-red-200', icon: <XCircle className="w-5 h-5" /> },
+  CANCELLED: { label: 'Dibatalkan Pemohon', color: 'text-slate-700 bg-slate-100 border-slate-300', icon: <XCircle className="w-5 h-5" /> },
 };
 
 const AUTHORITY_LABEL: Record<string, string> = {
@@ -36,9 +38,25 @@ export default async function VerifikatorDetailPage({ params }: Props) {
 
   const booking = await prisma.booking.findUnique({
     where: { bookingCode },
-    include: { room: true, user: true },
+    include: {
+      room: true,
+      user: {
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          identifier: true,
+          role: true,
+          department: true,
+          phone: true,
+          initials: true,
+        },
+      },
+      attachments: true,
+    },
   });
   if (!booking) notFound();
+  if (user.unit !== booking.authority) notFound();
 
   const statusCfg = STATUS_CONFIG[booking.status as keyof typeof STATUS_CONFIG] || STATUS_CONFIG.PENDING;
 
@@ -163,27 +181,42 @@ export default async function VerifikatorDetailPage({ params }: Props) {
             </div>
 
             {/* Attachment */}
-            {booking.attachmentName && (
+            {(booking.attachments.length > 0 || booking.attachmentName) && (
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 md:col-span-2">
                 <h2 className="font-semibold text-slate-800 mb-3 flex items-center gap-2">
                   <FileText className="w-4 h-4 text-violet-500" /> Dokumen Terlampir
                 </h2>
-                <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-lg">
-                  <FileText className="w-8 h-8 text-violet-400" />
-                  {booking.attachmentUrl ? (
-                    <a
-                      href={`/api/bookings/${bookingCode}/attachment`}
-                      className="text-sm font-medium text-violet-700 hover:underline"
-                    >
-                      {booking.attachmentName}
-                    </a>
-                  ) : (
-                    <span className="text-sm font-medium text-slate-700">{booking.attachmentName}</span>
+                <div className="space-y-2">
+                  {booking.attachments.map((attachment) => (
+                    <div key={attachment.id} className="flex items-center gap-3 rounded-lg bg-slate-50 p-3">
+                      <FileText className="h-6 w-6 shrink-0 text-violet-400" />
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-700">{attachment.fileName}</span>
+                      <a href={`/api/bookings/${bookingCode}/attachments/${attachment.id}?download=1`} className="text-sm font-medium text-violet-700 hover:underline">Unduh / Buka File</a>
+                    </div>
+                  ))}
+                  {booking.attachments.length === 0 && booking.attachmentName && booking.attachmentUrl && (
+                    <div className="flex items-center gap-3 rounded-lg bg-slate-50 p-3">
+                      <FileText className="h-6 w-6 shrink-0 text-violet-400" />
+                      <a href={`/api/bookings/${bookingCode}/attachment`} className="text-sm font-medium text-violet-700 hover:underline">{booking.attachmentName}</a>
+                    </div>
                   )}
                 </div>
               </div>
             )}
           </div>
+          {booking.status === 'CANCELLED' && booking.cancelReason && (
+            <section className="mt-5 rounded-xl border border-slate-200 bg-white p-5">
+              <h2 className="mb-2 text-sm font-semibold text-slate-800">Alasan Pembatalan Pemohon</h2>
+              <p className="whitespace-pre-wrap text-sm text-slate-600">{booking.cancelReason}</p>
+            </section>
+          )}
+          {booking.status === 'PENDING' && (
+            <VerifierDecisionActions
+              bookingCode={booking.bookingCode}
+              roomName={booking.room.name}
+              applicantName={booking.user.name}
+            />
+          )}
         </div>
       </main>
       <Footer />

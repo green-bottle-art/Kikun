@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import * as XLSX from 'xlsx';
 import * as path from 'path';
+import { hashPassword } from '../lib/password';
 
 const prisma = new PrismaClient();
 
@@ -78,33 +79,30 @@ async function main() {
   ];
   await prisma.studyProgram.createMany({ data: studyPrograms });
 
-  console.log('Seeding 5 simulation users...');
-  const mahasiswa = await prisma.user.create({
-    data: {
-      email: '22.11.4821@students.amikom.ac.id',
-      name: 'Fitra Anom',
-      identifier: '22.11.4821',
-      role: 'MAHASISWA',
-      unit: null,
-      department: 'D3 Manajemen Informatika',
-      phone: '0812-3456-7890',
-      initials: 'FA',
-    },
-  });
-
-  const dosen = await prisma.user.create({
-    data: {
-      email: 'budi.santoso@amikom.ac.id',
-      name: 'Budi Santoso, M.Kom',
-      identifier: '190302415',
-      role: 'DOSEN',
-      unit: null,
-      department: 'Fakultas Ilmu Komputer',
-      facultyId: 'FIK',
-      phone: '0813-9876-5432',
-      initials: 'BS',
-    },
-  });
+  console.log('Seeding 10 simulation accounts...');
+  const accountDefinitions = [
+    { email: 'budi.santoso45@dosen.amikom.ac.id', identifier: '190302415', password: 'simulasi-amikom-2069', name: 'Budi Santoso', role: 'DOSEN', department: 'Fakultas Ilmu Komputer', facultyId: 'FIK', initials: 'BS', phone: '0813-9876-5432' },
+    { email: 'sumi.san57@dosen.amikom.ac.id', identifier: '193352642', password: 'simulasi-amikom-2069', name: 'Sumi Santika', role: 'DOSEN', department: 'Fakultas Ilmu Komputer', facultyId: 'FIK', initials: 'SS', phone: '0813-9876-5433' },
+    { email: 'm.fitra387@students.amikom.ac.id', identifier: '25.02.1292', password: 'simulasi-amikom-2067', name: 'Muhammad Fitra Anom Sulistyo', role: 'MAHASISWA', department: 'D3 Manajemen Informatika', facultyId: null, initials: 'MF', phone: '0812-3456-7890' },
+    { email: 't.cahyo67@students.amikom.ac.id', identifier: '24.02.1256', password: 'simulasi-amikom-2062', name: 'Tino Cahyono Judika', role: 'MAHASISWA', department: 'S1 Informatika', facultyId: null, initials: 'TC', phone: '0812-3456-7891' },
+    { email: 'simon.ahmad67@amikom.ac.id', identifier: '190302676', password: 'simulasi-amikom-2025', name: 'Simon Ahmad Rafli', role: 'ADMIN_DAAK', unit: 'DAAK', department: 'Direktorat Administrasi Akademik & Kemahasiswaan', initials: 'SA', phone: '0274-884201' },
+    { email: 'mai.munah56@amikom.ac.id', identifier: '192322374', password: 'simulasi-amikom-2029', name: 'Mai Maimunah', role: 'ADMIN_DAAK', unit: 'DAAK', department: 'Direktorat Administrasi Akademik & Kemahasiswaan', initials: 'MM', phone: '0274-884204' },
+    { email: 'rika.takarada67@amikom.ac.id', identifier: '160203275', password: 'simulasi-amikom-2026', name: 'Rika Takarada', role: 'ADMIN_UPT_LAB', unit: 'UPT_LAB', department: 'UPT Laboratorium Komputer & Studio', initials: 'RT', phone: '0274-884202' },
+    { email: 'rumi.rejo87@amikom.ac.id', identifier: '132224215', password: 'simulasi-amikom-2087', name: 'Rumi Rejodan', role: 'ADMIN_UPT_LAB', unit: 'UPT_LAB', department: 'UPT Laboratorium Komputer & Studio', initials: 'RR', phone: '0274-884205' },
+    { email: 'santoso.cahyono67@amikom.ac.id', identifier: '193726172', password: 'simulasi-amikom-2027', name: 'Santoso Cahyono Reza', role: 'ADMIN_REKTORAT', unit: 'REKTORAT', department: 'Sekretariat Rektorat & Umum', initials: 'SC', phone: '0274-884203' },
+    { email: 'santika.cahaya68@amikom.ac.id', identifier: '195336275', password: 'simulasi-amikom-2056', name: 'Santika Cahaya Menari', role: 'ADMIN_REKTORAT', unit: 'REKTORAT', department: 'Sekretariat Rektorat & Umum', initials: 'SC', phone: '0274-884206' },
+  ];
+  const users = [];
+  for (const account of accountDefinitions) {
+    const { password, ...userData } = account;
+    users.push(await prisma.user.create({
+      data: { ...userData, passwordHash: hashPassword(password), unit: 'unit' in account ? account.unit : null },
+    }));
+  }
+  const mahasiswa = users.find((user) => user.identifier === '25.02.1292');
+  const dosen = users.find((user) => user.identifier === '190302415');
+  const dosenKedua = users.find((user) => user.identifier === '193352642');
+  if (!mahasiswa || !dosen || !dosenKedua) throw new Error('Akun simulasi wajib tidak berhasil dibuat.');
 
   const courses = [
     { code: 'IF101', name: 'Algoritma dan Pemrograman', studyProgramId: 'IF-S1' },
@@ -129,53 +127,20 @@ async function main() {
     .filter((course) => course.studyProgramId.startsWith('IF-') ||
       ['MI-D3', 'SI-S1', 'TI-S1', 'TK-S1'].includes(course.studyProgramId))
     .map((course) => course.code);
-  for (const courseCode of taughtCourseCodes) {
-    const course = await prisma.course.findUniqueOrThrow({ where: { code: courseCode } });
-    await prisma.courseOffering.create({
-      data: {
-        courseId: course.id,
-        lecturerId: dosen.id,
-        classes: {
-          create: ['Kelas 01 (A)', 'Kelas 02 (B)', 'Kelas 03 (C)'].map((name) => ({ name })),
+  for (const lecturer of [dosen, dosenKedua]) {
+    for (const courseCode of taughtCourseCodes) {
+      const course = await prisma.course.findUniqueOrThrow({ where: { code: courseCode } });
+      await prisma.courseOffering.create({
+        data: {
+          courseId: course.id,
+          lecturerId: lecturer.id,
+          classes: {
+            create: ['Kelas 01 (A)', 'Kelas 02 (B)', 'Kelas 03 (C)'].map((name) => ({ name })),
+          },
         },
-      },
-    });
+      });
+    }
   }
-
-  await prisma.user.createMany({
-    data: [
-      {
-        email: 'admin.daak@amikom.ac.id',
-        name: 'Admin DAAK',
-        identifier: 'DAAK-01',
-        role: 'ADMIN_DAAK',
-        unit: 'DAAK',
-        department: 'Direktorat Administrasi Akademik & Kemahasiswaan',
-        phone: '0274-884201',
-        initials: 'AD',
-      },
-      {
-        email: 'admin.uptlab@amikom.ac.id',
-        name: 'Admin UPT Lab',
-        identifier: 'UPTLAB-01',
-        role: 'ADMIN_UPT_LAB',
-        unit: 'UPT_LAB',
-        department: 'UPT Laboratorium Komputer & Studio',
-        phone: '0274-884202',
-        initials: 'AU',
-      },
-      {
-        email: 'admin.rektorat@amikom.ac.id',
-        name: 'Admin Rektorat',
-        identifier: 'REKTORAT-01',
-        role: 'ADMIN_REKTORAT',
-        unit: 'REKTORAT',
-        department: 'Sekretariat Rektorat & Umum',
-        phone: '0274-884203',
-        initials: 'AR',
-      },
-    ],
-  });
 
   // Read Excel Workbook
   const excelPath = path.join(process.cwd(), 'Data Ruang dan Alat.xlsx');
@@ -193,6 +158,8 @@ async function main() {
     areaSqm: number;
     facilitiesJson: string;
     isDosenOnly: boolean;
+    openingTime?: string;
+    closingTime?: string;
     imageUrl?: string;
   }> = [];
 
@@ -545,6 +512,30 @@ async function main() {
     });
   }
 
+  roomsToCreate.push({
+    code: 'MINI-SOCCER-AMIKOM',
+    name: 'Lapangan Mini Soccer AMIKOM',
+    category: 'FASILITAS_UMUM',
+    subCategory: 'Lapangan Rumput Sintetis (7v7)',
+    authority: 'REKTORAT',
+    building: 'Kompleks Olahraga AMIKOM',
+    floor: 0,
+    capacity: 20,
+    areaSqm: 1200,
+    facilitiesJson: JSON.stringify([
+      { label: 'Rumput Sintetis Standar', count: 1 },
+      { label: '2 Gawang & 3 Bola Latihan', count: 1 },
+      { label: 'Lampu Sorot Malam LED', count: 1 },
+      { label: '14 Rompi Tim (2 Warna)', count: 1 },
+      { label: 'Bench Pemain, Papan Skor & Area Penonton', count: 1 },
+      { label: 'Ruang Ganti & Toilet', count: 1 },
+      { label: 'Kotak P3K & Area Parkir', count: 1 },
+    ]),
+    openingTime: '07:00',
+    closingTime: '22:00',
+    isDosenOnly: false,
+  });
+
   console.log(`Total rooms parsed: ${roomsToCreate.length}`);
   const createdRooms: Record<string, string> = {};
   for (const rm of roomsToCreate) {
@@ -567,6 +558,14 @@ async function main() {
     title: string;
     lecturer: string;
   }> = [
+    ...Array.from({ length: 7 }, (_, dayOfWeek) => ({
+      roomCode: 'MINI-SOCCER-AMIKOM',
+      dayOfWeek,
+      startTime: '07:00',
+      endTime: '15:00',
+      title: 'Terisi Latihan UKM Sepak Bola',
+      lecturer: 'UKM Sepak Bola AMIKOM',
+    })),
     // IV.3.2 Senin pagi terisi 2 slot (matching HTML reference!)
     {
       roomCode: 'IV.3.2',

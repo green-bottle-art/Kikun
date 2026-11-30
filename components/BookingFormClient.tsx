@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Calendar, Clock, Users, FileText, Upload, CheckCircle,
+  Calendar, Clock, Users, FileText, Upload, CheckCircle, Trash2,
   AlertTriangle, ChevronRight, BookOpen, Layers,
   Info, Plus, RotateCcw, Building2, MapPin, Maximize2
 } from 'lucide-react';
@@ -24,6 +24,8 @@ type Room = {
   areaSqm: number;
   facilitiesJson: string;
   isDosenOnly: boolean;
+  openingTime: string;
+  closingTime: string;
 };
 
 type User = {
@@ -58,23 +60,49 @@ interface BookingFormClientProps {
   initialEndTime?: string;
 }
 
-const TIME_OPTIONS: string[] = [];
-for (let h = 7; h <= 21; h++) {
-  TIME_OPTIONS.push(`${String(h).padStart(2, '0')}:00`);
-  if (h < 21) TIME_OPTIONS.push(`${String(h).padStart(2, '0')}:30`);
+type OccupiedEvent = {
+  startTime: string;
+  endTime: string;
+  title: string;
+  label: string;
+};
+
+type FreePeriod = { startTime: string; endTime: string };
+
+function getTimeOptions(openingTime: string, closingTime: string): string[] {
+  const options: string[] = [];
+  for (let minutes = timeToMins(openingTime); minutes < timeToMins(closingTime); minutes += 30) {
+    options.push(minsToTime(minutes));
+  }
+  return options;
 }
-for (const slot of DOSEN_2SKS_SLOTS) {
-  if (!TIME_OPTIONS.includes(slot.start)) TIME_OPTIONS.push(slot.start);
-}
-TIME_OPTIONS.sort();
 
 function timeToMins(t: string): number {
   const [h, m] = t.split(':').map(Number);
   return h * 60 + m;
 }
 function minsToTime(total: number): string {
-  const clamped = Math.max(7 * 60, Math.min(22 * 60, total));
+  const clamped = Math.max(0, Math.min(24 * 60 - 1, total));
   return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
+}
+function overlapsOccupied(events: OccupiedEvent[], start: string, end: string): boolean {
+  const startMinutes = timeToMins(start);
+  const endMinutes = timeToMins(end);
+  return events.some(
+    (event) => startMinutes < timeToMins(event.endTime) && endMinutes > timeToMins(event.startTime)
+  );
+}
+function maxAvailableMinutes(events: OccupiedEvent[], start: string, closingTime: string): number {
+  const startMinutes = timeToMins(start);
+  const nextEvent = events
+    .map((event) => ({ start: timeToMins(event.startTime), end: timeToMins(event.endTime) }))
+    .find((event) => startMinutes >= event.start && startMinutes < event.end);
+  if (nextEvent) return 0;
+  const nextStart = events
+    .map((event) => timeToMins(event.startTime))
+    .filter((eventStart) => eventStart > startMinutes)
+    .sort((a, b) => a - b)[0] ?? timeToMins(closingTime);
+  return Math.max(0, Math.min(nextStart, timeToMins(closingTime)) - startMinutes);
 }
 
 const EVENT_CATEGORIES = [
@@ -104,6 +132,15 @@ export default function BookingFormClient({
   const facilities: FacilityItem[] = deduplicateFacilities(
     JSON.parse(room.facilitiesJson || '[]')
   );
+  const isMiniSoccer = room.code === 'MINI-SOCCER-AMIKOM';
+  const timeOptions = useMemo(
+    () => getTimeOptions(room.openingTime, room.closingTime),
+    [room.openingTime, room.closingTime]
+  );
+  const validDosenSlots = DOSEN_2SKS_SLOTS.filter(
+    (slot) => timeToMins(slot.start) >= timeToMins(room.openingTime) &&
+      timeToMins(slot.end) <= timeToMins(room.closingTime)
+  );
 
   const isDosenAcademicBooking =
     user.role === 'DOSEN' &&
@@ -112,14 +149,56 @@ export default function BookingFormClient({
 
   // Form State
   const initialStart =
-    initialStartTime && TIME_OPTIONS.includes(initialStartTime) ? initialStartTime : '09:00';
+    initialStartTime && timeOptions.includes(initialStartTime) ? initialStartTime : room.openingTime;
   const initialDuration = initialEndTime
     ? timeToMins(initialEndTime) - timeToMins(initialStart)
     : 60;
   const [date, setDate] = useState(initialDate || '');
   const [startTime, setStartTime] = useState(initialStart);
   const [durationMins, setDurationMins] = useState(
-    initialDuration > 0 && initialDuration <= 8 * 60 ? initialDuration : 60
+    initialDuration > 0 ? initialDuration : 60
+  );
+  const [occupiedEvents, setOccupiedEvents] = useState<OccupiedEvent[]>([]);
+  const [freePeriods, setFreePeriods] = useState<FreePeriod[]>([]);
+  const [availabilityLoading, setAvailabilityLoading] = useState(Boolean(initialDate));
+  const [availabilityError, setAvailabilityError] = useState('');
+
+  useEffect(() => {
+    if (!date) {
+      setOccupiedEvents([]);
+      setFreePeriods([]);
+      setAvailabilityError('');
+      setAvailabilityLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setAvailabilityLoading(true);
+    setAvailabilityError('');
+    setOccupiedEvents([]);
+    fetch(`/api/rooms/${encodeURIComponent(room.id)}/availability?date=${encodeURIComponent(date)}`, {
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Gagal memuat jadwal ruangan.');
+        setOccupiedEvents(data.events || []);
+        setFreePeriods(data.freePeriods || []);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'AbortError') return;
+        setAvailabilityError(error instanceof Error ? error.message : 'Gagal memuat jadwal ruangan.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAvailabilityLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [date, room.id]);
+
+  const availableStartOptions = useMemo(
+    () => timeOptions.filter((time) => maxAvailableMinutes(occupiedEvents, time, room.closingTime) >= 30),
+    [occupiedEvents, room.closingTime, timeOptions]
   );
 
   // Dosen-Kelas specific
@@ -132,6 +211,39 @@ export default function BookingFormClient({
   const selectedCourse = availableCourses.find((course) => course.id === selectedCourseId);
   const availableClasses = selectedCourse?.classes ?? [];
 
+  useEffect(() => {
+    if (!date || availabilityLoading || availabilityError) return;
+
+    if (isDosenAcademicBooking) {
+      if (selectedSlot && overlapsOccupied(occupiedEvents, selectedSlot.start, selectedSlot.end)) {
+        setSelectedSlot(null);
+      }
+      return;
+    }
+
+    if (availableStartOptions.length === 0) {
+      setStartTime('');
+      return;
+    }
+    if (!availableStartOptions.includes(startTime)) {
+      const nextStart = availableStartOptions[0];
+      setStartTime(nextStart);
+      setDurationMins(Math.min(60, maxAvailableMinutes(occupiedEvents, nextStart, room.closingTime)));
+      return;
+    }
+    setDurationMins((current) => Math.min(current, maxAvailableMinutes(occupiedEvents, startTime, room.closingTime)));
+  }, [
+    date,
+    availabilityLoading,
+    availabilityError,
+    isDosenAcademicBooking,
+    selectedSlot,
+    availableStartOptions,
+    startTime,
+    occupiedEvents,
+    room.closingTime,
+  ]);
+
   // Mahasiswa-Kelas specific
   const [eventCategory, setEventCategory] = useState('');
 
@@ -139,38 +251,55 @@ export default function BookingFormClient({
   const [purposeTitle, setPurposeTitle] = useState('');
   const [participantCount, setParticipantCount] = useState(String(Math.min(30, room.capacity)));
   const [notes, setNotes] = useState('');
-  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
-  const [fileLabel, setFileLabel] = useState('');
+  const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState<{ bookingCode: string } | null>(null);
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (file) {
-      setAttachmentFile(file);
-      setFileLabel(file.name);
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (attachmentFiles.length + files.length > 3) {
+      setError('Maksimal 3 file dapat diunggah.');
+      return;
     }
+    const allowedExtensions = ['.pdf', '.pptx', '.docx', '.jpg', '.png'];
+    const invalidFile = files.find((file) => !allowedExtensions.includes(file.name.slice(file.name.lastIndexOf('.')).toLowerCase()));
+    if (invalidFile) {
+      setError('Format file harus .pdf, .pptx, .docx, .jpg, atau .png.');
+      return;
+    }
+    if (files.some((file) => file.size === 0 || file.size > 10 * 1024 * 1024)) {
+      setError('Ukuran setiap file harus lebih dari 0 dan maksimal 10 MB.');
+      return;
+    }
+    setError('');
+    setAttachmentFiles((current) => [...current, ...files]);
   }
 
   function addDuration(mins: number) {
-    setDurationMins((prev) => Math.min(prev + mins, 8 * 60));
+    setDurationMins((prev) => Math.min(prev + mins, maxAvailableMinutes(occupiedEvents, startTime, room.closingTime)));
   }
   function resetDuration() {
-    setDurationMins(60);
-    setStartTime('09:00');
+    const nextStart = availableStartOptions.includes(room.openingTime) ? room.openingTime : availableStartOptions[0] || '';
+    setStartTime(nextStart);
+    setDurationMins(Math.min(60, maxAvailableMinutes(occupiedEvents, nextStart, room.closingTime)));
   }
 
   function computedEndTime(): string {
     if (isDosenAcademicBooking && selectedSlot) return selectedSlot.end;
-    return minsToTime(timeToMins(startTime) + durationMins);
+    return minsToTime(timeToMins(startTime) + Math.min(durationMins, maxAvailableMinutes(occupiedEvents, startTime, room.closingTime)));
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
     if (!date) { setError('Tanggal kegiatan wajib dipilih.'); return; }
+    if (availabilityError || availabilityLoading) {
+      setError(availabilityError || 'Tunggu sampai jadwal ruangan selesai dimuat.');
+      return;
+    }
     if (isDosenAcademicBooking && !selectedSlot) { setError('Pilih satu slot 2 SKS terlebih dahulu.'); return; }
     if (
       isDosenAcademicBooking &&
@@ -179,13 +308,18 @@ export default function BookingFormClient({
       setError('Pilih Prodi, Mata Kuliah, dan Kelas terlebih dahulu.');
       return;
     }
-    if (isDosenAcademicBooking && !attachmentFile) { setError('Unggah file materi perkuliahan wajib sebelum submit.'); return; }
+    if (isDosenAcademicBooking && attachmentFiles.length === 0) { setError('Unggah file materi perkuliahan wajib sebelum submit.'); return; }
     if (isMahasiswaKelas && !eventCategory) { setError('Pilih kategori acara resmi organisasi.'); return; }
-    if (isMahasiswaKelas && !attachmentFile) { setError('Unggah Rundown/Proposal acara wajib sebelum submit.'); return; }
+    if (isMahasiswaKelas && attachmentFiles.length === 0) { setError('Unggah Rundown/Proposal acara wajib sebelum submit.'); return; }
+    if (isMiniSoccer && attachmentFiles.length === 0) { setError('Unggah daftar pemain atau surat kegiatan sebelum submit.'); return; }
     if (!purposeTitle.trim()) { setError('Keperluan / judul kegiatan wajib diisi.'); return; }
 
     const finalStart = isDosenAcademicBooking && selectedSlot ? selectedSlot.start : startTime;
     const finalEnd = isDosenAcademicBooking && selectedSlot ? selectedSlot.end : computedEndTime();
+    if (overlapsOccupied(occupiedEvents, finalStart, finalEnd)) {
+      setError('Waktu yang dipilih bertabrakan dengan jadwal terisi. Pilih slot lain.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -203,7 +337,7 @@ export default function BookingFormClient({
       }
       formData.set('participantCount', participantCount);
       formData.set('notes', notes);
-      if (attachmentFile) formData.set('attachment', attachmentFile);
+      attachmentFiles.forEach((file) => formData.append('attachments', file));
 
       const res = await fetch('/api/bookings', {
         method: 'POST',
@@ -283,7 +417,7 @@ export default function BookingFormClient({
             </div>
             <div className="flex items-center gap-2 text-slate-600">
               <MapPin className="w-4 h-4 text-violet-500" />
-              <span>Lantai {room.floor}</span>
+              <span>{room.floor === 0 ? 'Area Outdoor' : `Lantai ${room.floor}`}</span>
             </div>
             <div className="flex items-center gap-2 text-slate-600">
               <Users className="w-4 h-4 text-violet-500" />
@@ -349,6 +483,48 @@ export default function BookingFormClient({
             </div>
           </div>
         </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-5">
+          <h3 className="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-violet-500" />
+            Jadwal Terisi pada Tanggal Dipilih
+          </h3>
+          {availabilityLoading ? (
+            <p className="text-sm text-slate-500">Memuat jadwal ruangan...</p>
+          ) : availabilityError ? (
+            <p role="alert" className="text-sm text-red-700">{availabilityError}</p>
+          ) : !date ? (
+            <p className="text-sm text-slate-500">Pilih tanggal untuk melihat jadwal yang sudah terisi.</p>
+          ) : occupiedEvents.length === 0 ? (
+            <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700">
+              Bebas Dipinjam Sepanjang Hari
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {occupiedEvents.map((event, index) => (
+                <li key={`${event.startTime}-${event.endTime}-${index}`} className="rounded-lg bg-slate-50 p-3 text-sm">
+                  <p className="font-mono font-semibold text-slate-800">
+                    {event.startTime} – {event.endTime} WIB
+                    <span className="ml-2 font-sans font-medium text-violet-700">• {event.label}</span>
+                  </p>
+                  <p className="mt-0.5 text-slate-600">{event.title}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+          {date && !availabilityLoading && !availabilityError && freePeriods.length > 0 && (
+            <div className="mt-3 border-t border-slate-100 pt-3">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-700">Waktu Bebas Dipinjam</p>
+              <ul className="space-y-1">
+                {freePeriods.map((period) => (
+                  <li key={`${period.startTime}-${period.endTime}`} className="text-sm text-emerald-700">
+                    {period.startTime} – {period.endTime} WIB
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Right Panel: Booking Form */}
@@ -381,16 +557,17 @@ export default function BookingFormClient({
             <div className="space-y-3">
               <p className="text-xs text-slate-500">Pilih slot Template 2 SKS (100 Menit) sesuai jadwal kampus:</p>
               <div className="grid grid-cols-1 gap-2">
-                {DOSEN_2SKS_SLOTS.map((slot) => (
+                {validDosenSlots.map((slot) => (
                   <button
                     key={slot.start}
                     type="button"
                     onClick={() => setSelectedSlot(slot)}
+                    disabled={availabilityLoading || overlapsOccupied(occupiedEvents, slot.start, slot.end)}
                     className={`flex items-center justify-between px-4 py-3 rounded-lg border-2 transition-all text-sm ${
                       selectedSlot?.start === slot.start
                         ? 'border-violet-600 bg-violet-50 text-violet-800'
                         : 'border-slate-200 hover:border-violet-300 text-slate-700'
-                    }`}
+                    } disabled:cursor-not-allowed disabled:opacity-40`}
                   >
                     <span className="font-mono font-medium">{slot.label}</span>
                     <span className="text-xs text-slate-400">100 menit / 2 SKS</span>
@@ -409,10 +586,13 @@ export default function BookingFormClient({
                   <label className="text-xs text-slate-500 mb-1 block">Jam Mulai</label>
                   <select
                     value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
+                    onChange={(e) => {
+                      setStartTime(e.target.value);
+                      setDurationMins(Math.min(durationMins, maxAvailableMinutes(occupiedEvents, e.target.value, room.closingTime)));
+                    }}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500"
                   >
-                    {TIME_OPTIONS.map((t) => (
+                    {availableStartOptions.map((t) => (
                       <option key={t} value={t}>{t} WIB</option>
                     ))}
                   </select>
@@ -427,10 +607,10 @@ export default function BookingFormClient({
               <div>
                 <label className="text-xs text-slate-500 mb-2 block">Durasi: <strong>{Math.floor(durationMins / 60) > 0 ? `${Math.floor(durationMins / 60)} Jam ` : ''}{durationMins % 60 > 0 ? `${durationMins % 60} Menit` : ''}</strong></label>
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => addDuration(30)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-violet-200 bg-violet-50 text-violet-700 text-sm hover:bg-violet-100 transition-colors">
+                  <button type="button" onClick={() => addDuration(30)} disabled={durationMins + 30 > maxAvailableMinutes(occupiedEvents, startTime, room.closingTime)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-violet-200 bg-violet-50 text-violet-700 text-sm hover:bg-violet-100 transition-colors disabled:cursor-not-allowed disabled:opacity-40">
                     <Plus className="w-3.5 h-3.5" />30 Menit
                   </button>
-                  <button type="button" onClick={() => addDuration(60)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-violet-200 bg-violet-50 text-violet-700 text-sm hover:bg-violet-100 transition-colors">
+                  <button type="button" onClick={() => addDuration(60)} disabled={durationMins + 60 > maxAvailableMinutes(occupiedEvents, startTime, room.closingTime)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-violet-200 bg-violet-50 text-violet-700 text-sm hover:bg-violet-100 transition-colors disabled:cursor-not-allowed disabled:opacity-40">
                     <Plus className="w-3.5 h-3.5" />1 Jam
                   </button>
                   <button type="button" onClick={resetDuration} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 text-sm hover:bg-slate-100 transition-colors">
@@ -528,14 +708,14 @@ export default function BookingFormClient({
           {/* Purpose Title */}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              {isDosenAcademicBooking ? 'Topik / Materi Kuliah' : 'Nama / Judul Kegiatan'}
+              {isDosenAcademicBooking ? 'Topik / Materi Kuliah' : isMiniSoccer ? 'Nama Kegiatan / Pertandingan' : 'Nama / Judul Kegiatan'}
               <span className="text-red-500"> *</span>
             </label>
             <input
               type="text"
               value={purposeTitle}
               onChange={(e) => setPurposeTitle(e.target.value)}
-              placeholder={isDosenAcademicBooking ? 'cth. Pemrograman Berorientasi Objek – Pertemuan 7' : 'cth. Rapat Koordinasi BEM AMIKOM 2026'}
+              placeholder={isDosenAcademicBooking ? 'cth. Pemrograman Berorientasi Objek – Pertemuan 7' : isMiniSoccer ? 'cth. Pertandingan Persahabatan UKM' : 'cth. Rapat Koordinasi BEM AMIKOM 2026'}
               className="w-full border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500"
             />
           </div>
@@ -543,7 +723,7 @@ export default function BookingFormClient({
           {/* Participant Count */}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Jumlah Peserta
+              {isMiniSoccer ? 'Estimasi Pemain / Peserta' : 'Jumlah Peserta'}
             </label>
             <input
               type="number"
@@ -553,7 +733,7 @@ export default function BookingFormClient({
               max={room.capacity}
               className="w-full border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500"
             />
-            <p className="text-xs text-slate-400 mt-1">Kapasitas ruangan: {room.capacity} orang</p>
+            <p className="text-xs text-slate-400 mt-1">{isMiniSoccer ? 'Kapasitas lapangan: 14–20 pemain' : `Kapasitas ruangan: ${room.capacity} orang`}</p>
           </div>
 
           {/* Notes */}
@@ -575,26 +755,43 @@ export default function BookingFormClient({
         <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-5">
           <label className="block text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2">
             <Upload className="w-4 h-4 text-violet-500" />
-            {isDosenAcademicBooking ? 'Upload Materi Perkuliahan' : isMahasiswaKelas ? 'Upload Rundown / Proposal' : 'Upload Dokumen Pendukung'}
-            {(isDosenAcademicBooking || isMahasiswaKelas) && <span className="text-red-500">*</span>}
-            {!isDosenAcademicBooking && !isMahasiswaKelas && <span className="text-xs text-slate-400 ml-1">(opsional)</span>}
+            {isDosenAcademicBooking ? 'Upload Materi Perkuliahan' : isMahasiswaKelas ? 'Upload Rundown / Proposal' : isMiniSoccer ? 'Lampiran Daftar Pemain / Surat Kegiatan' : 'Upload Dokumen Pendukung'}
+            {(isDosenAcademicBooking || isMahasiswaKelas || isMiniSoccer) && <span className="text-red-500">*</span>}
+            {!isDosenAcademicBooking && !isMahasiswaKelas && !isMiniSoccer && <span className="text-xs text-slate-400 ml-1">(opsional)</span>}
           </label>
           <label className="flex flex-col items-center justify-center w-full border-2 border-dashed border-violet-200 rounded-xl py-6 cursor-pointer hover:border-violet-400 hover:bg-violet-50 transition-all">
             <Upload className="w-8 h-8 text-violet-300 mb-2" />
             <span className="text-sm text-slate-500">
-              {fileLabel ? (
-                <span className="text-violet-700 font-medium">{fileLabel}</span>
-              ) : (
-                <>Klik untuk unggah file <span className="text-violet-600 font-medium">(.pdf, .pptx, .docx)</span></>
-              )}
+              {attachmentFiles.length >= 3
+                ? 'Batas 3 file sudah tercapai'
+                : <>Klik untuk unggah file <span className="text-violet-600 font-medium">(.pdf, .pptx, .docx, .jpg, .png; maks. 3 file)</span></>}
             </span>
             <input
               type="file"
-              accept=".pdf,.pptx,.docx"
+              accept=".pdf,.pptx,.docx,.jpg,.png"
+              multiple
+              disabled={attachmentFiles.length >= 3}
               className="hidden"
               onChange={handleFileChange}
             />
           </label>
+          {attachmentFiles.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {attachmentFiles.map((file, index) => (
+                <li key={`${file.name}-${file.lastModified}-${index}`} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                  <span className="min-w-0 truncate text-slate-700">{file.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAttachmentFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))}
+                    aria-label={`Hapus ${file.name}`}
+                    className="shrink-0 rounded-md p-1 text-red-600 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {/* Error */}
@@ -612,7 +809,7 @@ export default function BookingFormClient({
         {/* Submit */}
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || availabilityLoading || (isDosenAcademicBooking ? false : !startTime)}
           className="w-full flex items-center justify-center gap-2 bg-violet-700 hover:bg-violet-800 disabled:bg-violet-300 text-white font-semibold py-3.5 rounded-full transition-all shadow-md hover:shadow-lg"
         >
           {loading ? (

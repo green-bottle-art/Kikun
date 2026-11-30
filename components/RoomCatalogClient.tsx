@@ -7,9 +7,7 @@ import { motion } from 'framer-motion';
 import {
   Search,
   Calendar,
-  Clock,
   ArrowRight,
-  Lock,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -50,9 +48,50 @@ interface RoomCatalogClientProps {
 
 const ITEMS_PER_PAGE = 12;
 
+function getTimeFilterOptions(): Array<{ value: string; label: string }> {
+  const options: Array<{ value: string; label: string }> = [];
+  for (let minutes = 7 * 60; minutes <= 22 * 60; minutes += 30) {
+    const time = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    options.push({ value: time, label: time });
+  }
+  return options;
+}
+
+function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label?: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block min-w-0 text-xs font-medium text-slate-600">
+      {label && <span className="mb-1 block">{label}</span>}
+      <span className="relative block">
+        <select
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="h-11 w-full appearance-none rounded-xl border border-slate-200 bg-white px-3.5 pr-10 text-[13px] font-medium text-slate-800 focus:border-amikom-purple focus:outline-none focus:ring-2 focus:ring-amikom-purple/10"
+        >
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+        <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+      </span>
+    </label>
+  );
+}
+
 export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
   const searchParams = useSearchParams();
-  const initialCat = searchParams.get('category') || 'ALL';
+  const isMahasiswa = user?.role === 'MAHASISWA';
+  const requestedCategory = searchParams.get('category') || 'ALL';
+  const initialCat = isMahasiswa && requestedCategory === 'LAB_STUDIO' ? 'ALL' : requestedCategory;
 
   const [date, setDate] = useState('2026-11-30');
   const [startTime, setStartTime] = useState('08:00');
@@ -67,7 +106,7 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
   const [page, setPage] = useState(1);
 
   const [rooms, setRooms] = useState<RoomItem[]>([]);
-  const [counts, setCounts] = useState({ ALL: 91, KELAS: 52, LAB_STUDIO: 29, FASILITAS_UMUM: 10 });
+  const [counts, setCounts] = useState({ ALL: 0, KELAS: 0, LAB_STUDIO: 0, FASILITAS_UMUM: 0 });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -92,8 +131,8 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
         startTime,
         endTime,
         category,
-        building: category === 'KELAS' ? building : 'ALL',
-        floor: category === 'KELAS' && building !== 'ALL' ? floor : 'ALL',
+        building,
+        floor: building !== 'ALL' ? floor : 'ALL',
         capacity: capacityPreset,
         search,
         availableOnly: String(availableOnly),
@@ -137,10 +176,30 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
 
   const totalPages = Math.max(1, Math.ceil(rooms.length / ITEMS_PER_PAGE));
   const paginatedRooms = rooms.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
-  const isMahasiswa = user?.role === 'MAHASISWA';
+  const timeOptions = useMemo(() => getTimeFilterOptions(), []);
+  const categoryTabs = [
+    { id: 'ALL', label: `Semua Unit (${counts.ALL})` },
+    { id: 'KELAS', label: `Ruang Kelas • DAAK (${counts.KELAS})` },
+    ...(!isMahasiswa ? [{ id: 'LAB_STUDIO', label: `Lab & Studio • UPT Lab (${counts.LAB_STUDIO})` }] : []),
+    { id: 'FASILITAS_UMUM', label: `Aula & Khusus • Rektorat (${counts.FASILITAS_UMUM})` },
+  ];
+
+  function resetFilters() {
+    setDate('2026-11-30');
+    setStartTime('08:00');
+    setEndTime('10:00');
+    setAvailableOnly(false);
+    setCapacityPreset('ALL');
+    setSearch('');
+    setSelectedFacilities([]);
+    setCategory('ALL');
+    setBuilding('ALL');
+    setFloor('ALL');
+    setPage(1);
+  }
 
   return (
-    <main className="flex-1 w-full max-w-[1200px] mx-auto px-page-margin py-8 flex flex-col gap-6">
+    <main className="flex-1 w-full max-w-[1440px] mx-auto px-page-margin py-8 flex flex-col gap-6">
       {/* Page Header */}
       <section className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
@@ -160,68 +219,61 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
         </div>
       </section>
 
-      {/* 4-Row Cascading Filter Bar */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <aside className="relative z-20">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="font-headline text-base font-bold text-light-on-surface">Filter Pencarian</h2>
+        <button type="button" onClick={resetFilters} className="text-xs font-semibold text-amikom-purple hover:underline">Reset</button>
+      </div>
+      {/* Filter Sidebar */}
       <section
-        aria-label="Filter bertingkat 4 baris"
-        className="rounded-lg border border-light-outline-variant bg-white shadow-sm overflow-hidden"
+        aria-label="Filter pencarian"
+        className="relative rounded-lg border border-light-outline-variant bg-white p-4 shadow-sm"
       >
         {/* Row 1: Date, Manual Time, Availability, Capacity, Facilities, Search */}
-        <div className="p-4 border-b border-light-surface-container flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface">
-              <Calendar className="w-4 h-4 text-amikom-purple" />
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                aria-label="Tanggal peminjaman"
-                className="bg-transparent text-[13px] font-medium text-light-on-surface focus:outline-none"
-              />
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3">
+            <label className="block text-xs font-medium text-text-muted">
+              Tanggal Pemakaian
+              <span className="mt-1 flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5">
+                <Calendar className="h-4 w-4 text-amikom-purple" />
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  aria-label="Tanggal pemakaian"
+                  className="w-full bg-transparent text-[13px] font-medium text-slate-800 focus:outline-none"
+                />
+              </span>
+            </label>
+
+            <div>
+              <p className="mb-1 text-xs font-medium text-slate-600">Rentang Jam (WIB)</p>
+              <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+                <FilterSelect label="Mulai" value={startTime} options={timeOptions} onChange={setStartTime} />
+                <span className="pb-3 text-sm text-slate-500">–</span>
+                <FilterSelect label="Selesai" value={endTime} options={timeOptions} onChange={setEndTime} />
+              </div>
             </div>
 
-            <div className="grid w-full grid-cols-[16px_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-lg border border-light-outline-variant bg-light-surface px-3 py-1.5 sm:w-auto">
-              <Clock className="w-4 h-4 shrink-0 text-amikom-purple" />
-              <label className="flex min-w-0 flex-col text-[10px] font-medium text-text-muted">
-                Jam Mulai
-                <input
-                  type="time"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  aria-label="Jam mulai"
-                  className="w-full min-w-0 bg-transparent text-[13px] font-medium text-light-on-surface focus:outline-none tabular-nums"
-                />
-              </label>
-              <span className="pt-4 text-xs text-text-muted">–</span>
-              <label className="flex min-w-0 flex-col text-[10px] font-medium text-text-muted">
-                Jam Selesai
-                <input
-                  type="time"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  aria-label="Jam selesai"
-                  className="w-full min-w-0 bg-transparent text-[13px] font-medium text-light-on-surface focus:outline-none tabular-nums"
-                />
-              </label>
-            </div>
-
-            <select
+            <FilterSelect
+              label="Kapasitas Peserta"
               value={capacityPreset}
-              onChange={(e) => setCapacityPreset(e.target.value as typeof capacityPreset)}
-              aria-label="Filter kapasitas ruangan"
-              className="rounded-lg border border-light-outline-variant bg-light-surface px-3 py-1.5 text-[13px] font-medium text-light-on-surface focus:border-amikom-purple focus:outline-none"
-            >
-              <option value="ALL">Semua Kapasitas</option>
-              <option value="small">Kecil (15–30 Kursi)</option>
-              <option value="medium">Sedang (31–50 Kursi)</option>
-              <option value="large">Besar (51+ Kursi)</option>
-            </select>
+              onChange={(value) => setCapacityPreset(value as typeof capacityPreset)}
+              options={[
+                { value: 'ALL', label: 'Semua Kapasitas' },
+                { value: 'small', label: 'Kecil (15–30 Peserta)' },
+                { value: 'medium', label: 'Sedang (31–50 Peserta)' },
+                { value: 'large', label: 'Besar (51+ Peserta)' },
+              ]}
+            />
 
             <details className="relative">
-              <summary className="inline-flex cursor-pointer list-none items-center gap-2 rounded-lg border border-light-outline-variant bg-light-surface px-3 py-1.5 text-[13px] font-medium text-light-on-surface">
-                Fasilitas{selectedFacilities.length > 0 ? ` (${selectedFacilities.length})` : ''}
-                <ChevronDown className="h-4 w-4 text-text-muted" />
+              <summary className="relative flex h-11 w-full cursor-pointer list-none items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 pr-10 text-[13px] font-medium text-slate-800">
+                <span>Fasilitas Utama{selectedFacilities.length > 0 ? ` (${selectedFacilities.length})` : ''}</span>
+                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
               </summary>
-              <div className="absolute left-0 top-full z-20 mt-2 grid min-w-[220px] gap-1 rounded-lg border border-light-outline-variant bg-white p-2 shadow-lg">
+              <div className="absolute left-0 top-full z-50 mt-1 grid max-h-80 min-w-full gap-1 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
                 {FACILITY_FILTER_OPTIONS.map((facility) => {
                   const selected = selectedFacilities.includes(facility);
                   const Icon = getFacilityIcon(facility);
@@ -279,127 +331,80 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
                   }`}
                 />
               </span>
-              <span>Hanya yang Kosong</span>
+              <span>Hanya Ruang Kosong</span>
             </button>
           </div>
 
-          <div className="relative w-full sm:w-[240px]">
-            <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari kode / fasilitas..."
-              aria-label="Cari kode ruang atau fasilitas"
-              className="w-full pl-9 pr-3 py-1.5 rounded-full border border-light-outline-variant bg-light-surface text-[13px] text-light-on-surface placeholder:text-text-muted focus:border-amikom-purple focus:outline-none"
-            />
-          </div>
         </div>
 
-        {/* Row 2: Category Authority Tabs */}
-        <div className="px-4 border-b border-light-surface-container flex items-center gap-6 overflow-x-auto">
-          {[
-            { id: 'ALL', label: `Semua Ruangan (${counts.ALL})` },
-            { id: 'KELAS', label: `Ruang Kelas • DAAK (${counts.KELAS})` },
-            { id: 'LAB_STUDIO', label: `Lab & Studio • UPT Lab (${counts.LAB_STUDIO})` },
-            {
-              id: 'FASILITAS_UMUM',
-              label: `Cinema, Aula & Meeting • Rektorat (${counts.FASILITAS_UMUM})`,
-            },
-          ].map((tab) => {
-            const active = category === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setCategory(tab.id);
-                  setBuilding('ALL');
-                  setFloor('ALL');
-                }}
-                className={`py-3 border-b-2 text-[13px] whitespace-nowrap transition-colors ${
-                  active
-                    ? 'border-amikom-purple text-amikom-purple font-semibold'
-                    : 'border-transparent text-text-muted hover:text-light-on-surface font-medium'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        <label className="mt-4 block text-xs font-medium text-text-muted">
+          Lokasi Gedung
+          <select
+            value={building}
+            onChange={(event) => {
+              setBuilding(event.target.value);
+              setFloor('ALL');
+            }}
+            className="mt-1 w-full rounded-lg border border-light-outline-variant bg-light-surface px-3 py-2 text-[13px] font-medium text-light-on-surface focus:border-amikom-purple focus:outline-none"
+          >
+            {['ALL', 'Unit Utama', 'Unit II', 'Unit III', 'Unit IV', 'Unit V', 'Unit VI', 'Unit VII', 'Unit BSC'].map((value) => (
+              <option key={value} value={value}>{value === 'ALL' ? 'Semua Gedung' : value}</option>
+            ))}
+          </select>
+        </label>
 
-        {/* Row 3 (Dynamic when Category = KELAS): Building Pills */}
-        {category === 'KELAS' && (
-          <div className="px-4 py-2.5 border-b border-light-surface-container bg-light-surface/60 flex flex-wrap items-center gap-2">
-            <span className="text-[12px] font-semibold text-text-muted mr-1">Gedung:</span>
-            {['ALL', 'Unit III', 'Unit IV', 'Unit V', 'Unit VI', 'Unit VII'].map((b) => {
-              const active = building === b;
-              return (
-                <button
-                  key={b}
-                  type="button"
-                  onClick={() => {
-                    setBuilding(b);
-                    setFloor('ALL'); // Auto-reset floor when building changes
-                  }}
-                  className={`px-3 py-1 rounded-full text-[12px] font-medium transition-colors ${
-                    active
-                      ? 'bg-amikom-purple text-white'
-                      : 'bg-white border border-light-outline-variant text-light-on-surface hover:border-amikom-purple'
-                  }`}
-                >
-                  {b === 'ALL' ? 'Semua Gedung' : b}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Row 4 (Dynamic when Building selected in KELAS): Floor Pills */}
-        {category === 'KELAS' && building !== 'ALL' && availableFloors.length > 0 && (
-          <div className="px-4 py-2.5 bg-lavender-tint/50 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[12px] font-semibold text-text-muted mr-1">
-                Lantai ({building}):
-              </span>
-              <button
-                type="button"
-                onClick={() => setFloor('ALL')}
-                className={`px-3 py-1 rounded-full text-[12px] font-medium transition-colors ${
-                  floor === 'ALL'
-                    ? 'bg-amikom-purple text-white'
-                    : 'bg-white border border-light-outline-variant text-light-on-surface'
-                }`}
-              >
-                Semua Lantai
-              </button>
-              {availableFloors.map((f) => {
-                const active = floor === String(f);
-                return (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setFloor(String(f))}
-                    className={`px-3 py-1 rounded-full text-[12px] font-medium transition-colors ${
-                      active
-                        ? 'bg-amikom-purple text-white'
-                        : 'bg-white border border-light-outline-variant text-light-on-surface hover:border-amikom-purple'
-                    }`}
-                  >
-                    Lantai {f}
-                  </button>
-                );
-              })}
-            </div>
-            <span className="text-[12px] text-text-muted tabular-nums">
-              {rooms.length} ruang ditemukan
-            </span>
-          </div>
+        {building !== 'ALL' && availableFloors.length > 0 && (
+          <label className="mt-3 block text-xs font-medium text-text-muted">
+            Lantai ({building})
+            <select
+              value={floor}
+              onChange={(event) => setFloor(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-light-outline-variant bg-light-surface px-3 py-2 text-[13px] font-medium text-light-on-surface focus:border-amikom-purple focus:outline-none"
+            >
+              <option value="ALL">Semua Lantai</option>
+              {availableFloors.map((value) => <option key={value} value={String(value)}>Lantai {value}</option>)}
+            </select>
+          </label>
         )}
       </section>
 
       {/* Results Summary */}
+      </aside>
+      <section className="min-w-0 space-y-5">
+      <div className="relative">
+        <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Ketik nama ruangan, kode gedung, atau alat..."
+          aria-label="Cari nama ruangan, kode gedung, atau fasilitas"
+          className="w-full rounded-xl border border-light-outline-variant bg-white py-3 pl-11 pr-4 text-sm text-light-on-surface shadow-sm placeholder:text-text-muted focus:border-amikom-purple focus:outline-none"
+        />
+      </div>
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-light-outline-variant">
+        {categoryTabs.map((tab) => {
+          const active = category === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setCategory(tab.id);
+                setBuilding('ALL');
+                setFloor('ALL');
+              }}
+              className={`shrink-0 border-b-2 px-3 py-3 text-[13px] transition-colors ${
+                active
+                  ? 'border-amikom-purple font-semibold text-amikom-purple'
+                  : 'border-transparent font-medium text-text-muted hover:text-light-on-surface'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
       <div className="flex items-center justify-between text-[13px] text-text-muted">
         <span>
           Menampilkan <strong className="text-light-on-surface">{paginatedRooms.length}</strong> dari{' '}
@@ -417,7 +422,7 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
         </p>
       )}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {Array.from({ length: 6 }).map((_, i) => (
             <div
               key={i}
@@ -435,14 +440,11 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
           </p>
         </div>
       ) : (
-        <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
+        <section className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2">
           {paginatedRooms.map((room) => {
             const uniqueFacilities = deduplicateFacilities(room.facilities);
             const visibleTags = uniqueFacilities.slice(0, 4);
             const extraCount = Math.max(0, uniqueFacilities.length - 4);
-            const blockedForMahasiswa =
-              isMahasiswa && (room.isDosenOnly || room.category === 'LAB_STUDIO');
-
             const authBadgeClass =
               room.authority === 'DAAK'
                 ? 'bg-amikom-purple-tint text-amikom-purple'
@@ -460,18 +462,13 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="px-2.5 py-0.5 rounded-full bg-light-surface border border-light-outline-variant text-text-muted font-label text-[11px] font-medium tabular-nums">
-                      {room.building} {room.floor > 0 ? `• Lt. ${room.floor}` : '• Basement'}
+                      {room.building} {room.floor > 0 ? `• Lt. ${room.floor}` : room.code === 'MINI-SOCCER-AMIKOM' ? '• Area Outdoor' : '• Basement'}
                     </span>
                     <span
                       className={`px-2.5 py-0.5 rounded-full font-label text-[11px] font-semibold ${authBadgeClass}`}
                     >
                       {room.authority === 'UPT_LAB' ? 'UPT Lab' : room.authority}
                     </span>
-                    {isMahasiswa && room.category === 'LAB_STUDIO' && (
-                      <span className="rounded-full bg-amikom-purple-tint px-2.5 py-0.5 font-label text-[11px] font-semibold text-amikom-purple">
-                        Khusus Dosen
-                      </span>
-                    )}
                   </div>
 
                   <div>
@@ -486,7 +483,7 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
                   {/* Real Facility Tags from Excel */}
                   <div className="flex flex-wrap gap-1.5">
                     <span className="px-2 py-0.5 rounded-md bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-[11px] font-medium tabular-nums">
-                      {room.capacity} Kursi
+                      {room.capacity} {room.code === 'MINI-SOCCER-AMIKOM' ? 'Peserta' : 'Kursi'}
                     </span>
                     {visibleTags.map((f) => (
                       <span
@@ -526,28 +523,13 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
                     </span>
                   )}
 
-                  {blockedForMahasiswa ? (
-                    <button
-                      type="button"
-                      disabled
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-light-outline-variant bg-light-surface text-text-muted font-label text-[12px] font-semibold cursor-not-allowed"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>
-                        {room.category === 'LAB_STUDIO'
-                          ? 'Khusus Dosen'
-                          : 'Hanya Dosen & Karyawan'}
-                      </span>
-                    </button>
-                  ) : (
-                    <Link
-                      href={`/booking/${encodeURIComponent(room.id)}?date=${date}&start=${startTime}&end=${endTime}`}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-amikom-purple text-white font-label text-[13px] font-semibold hover:bg-amikom-purple-hover transition-colors"
-                    >
-                      <span>Pesan Ruangan</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                  )}
+                  <Link
+                    href={`/booking/${encodeURIComponent(room.id)}?date=${date}&start=${startTime}&end=${endTime}`}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-amikom-purple text-white font-label text-[13px] font-semibold hover:bg-amikom-purple-hover transition-colors"
+                  >
+                    <span>Pesan Ruangan</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
                 </div>
               </motion.article>
             );
@@ -597,6 +579,8 @@ export function RoomCatalogClient({ user }: RoomCatalogClientProps) {
           </button>
         </div>
       )}
+      </section>
+      </div>
     </main>
   );
 }
