@@ -16,10 +16,16 @@ export default async function HomePage() {
 
   const isVerifier = isVerifierRole(user.role);
 
+  const isMahasiswa = user.role === 'MAHASISWA';
   const [kelasCount, labCount, umumCount] = await Promise.all([
     prisma.room.count({ where: { category: 'KELAS' } }),
-    prisma.room.count({ where: { category: 'LAB_STUDIO' } }),
-    prisma.room.count({ where: { category: { in: ['FASILITAS_UMUM', 'MEETING'] } } }),
+    isMahasiswa ? 0 : prisma.room.count({ where: { category: 'LAB_STUDIO' } }),
+    prisma.room.count({
+      where: {
+        category: { in: ['FASILITAS_UMUM', 'MEETING'] },
+        ...(isMahasiswa ? { isDosenOnly: false } : {}),
+      },
+    }),
   ]);
 
   let recentBookingsRaw;
@@ -71,7 +77,7 @@ export default async function HomePage() {
       <Navbar user={user} pendingCount={navPendingCount} />
       <HomeDashboardClient
         user={user}
-        counts={{ kelas: kelasCount, lab: labCount, umum: umumCount }}
+        counts={{ kelas: kelasCount, lab: labCount, umum: umumCount, total: kelasCount + labCount + umumCount }}
         recentBookings={recentBookings}
         verifierPendingCount={verifierPendingCount}
         verifierApprovedCount={verifierApprovedCount}

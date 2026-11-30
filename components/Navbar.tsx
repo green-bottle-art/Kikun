@@ -65,6 +65,7 @@ export function Navbar({
 
   const navigation = isVerifier
     ? [
+        { href: '/', label: 'Beranda', icon: Home },
         { href: '/verifikator', label: 'Dashboard & Antrean', icon: LayoutDashboard, tab: 'queue' as const },
         { href: '/verifikator?tab=archive', label: 'Arsip Keputusan', icon: Archive, tab: 'archive' as const },
         { href: '/bantuan', label: 'Bantuan & QnA', icon: HelpCircle },

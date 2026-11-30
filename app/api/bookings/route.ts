@@ -47,7 +47,19 @@ export async function GET(req: NextRequest) {
       where,
       include: {
         room: true,
-        user: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            identifier: true,
+            role: true,
+            department: true,
+            phone: true,
+            initials: true,
+          },
+        },
+        attachments: true,
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -60,7 +72,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let storedAttachmentPath: string | null = null;
+  const storedAttachmentPaths: string[] = [];
 
   try {
     const user = await getCurrentUser();
@@ -72,16 +84,17 @@ export async function POST(req: NextRequest) {
     }
 
     let body: Record<string, unknown>;
-    let uploadedFile: File | null = null;
+    let uploadedFiles: File[] = [];
     if (req.headers.get('content-type')?.includes('multipart/form-data')) {
       const formData = await req.formData();
       body = {};
-      const attachmentValue = formData.get('attachment');
-      if (attachmentValue && typeof attachmentValue !== 'string') {
-        uploadedFile = attachmentValue;
+      const attachmentValues = [...formData.getAll('attachments'), ...formData.getAll('attachment')];
+      uploadedFiles = attachmentValues.filter((value): value is File => typeof value !== 'string');
+      if (uploadedFiles.length > 3) {
+        return NextResponse.json({ error: 'Maksimal 3 file dapat diunggah.' }, { status: 400 });
       }
       formData.forEach((value, key) => {
-        if (key !== 'attachment' && typeof value === 'string') {
+        if (key !== 'attachment' && key !== 'attachments' && typeof value === 'string') {
           body[key] = value;
         }
       });
@@ -140,22 +153,41 @@ export async function POST(req: NextRequest) {
 
     const isDosenAcademicBooking =
       user.role === 'DOSEN' && (room.category === 'KELAS' || isLabStudio);
+    const isMiniSoccer = room.code === 'MINI-SOCCER-AMIKOM';
 
     // Validate time range
     const startMins = timeToMinutes(startTime);
     const endMins = timeToMinutes(endTime);
-    if (endMins <= startMins) {
+    if (
+      !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime) ||
+      !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(endTime) ||
+      endMins <= startMins
+    ) {
       return NextResponse.json(
-        { error: 'Jam selesai harus lebih besar dari jam mulai.' },
+        { error: 'Rentang waktu tidak valid.' },
+        { status: 400 }
+      );
+    }
+    if (startMins < timeToMinutes(room.openingTime) || endMins > timeToMinutes(room.closingTime)) {
+      return NextResponse.json(
+        { error: `Pemesanan hanya dapat dilakukan selama jam operasional ${room.openingTime}–${room.closingTime} WIB.` },
         { status: 400 }
       );
     }
     const durationMinutes = endMins - startMins;
+    const participantCount = Number(body.participantCount);
+    if (!Number.isInteger(participantCount) || participantCount < 1 || participantCount > room.capacity) {
+      return NextResponse.json(
+        { error: `Jumlah peserta harus antara 1 dan ${room.capacity}.` },
+        { status: 400 }
+      );
+    }
 
     // Document & rule checks
     const requiresAttachment =
       isDosenAcademicBooking ||
-      (room.category === 'KELAS' && user.role === 'MAHASISWA');
+      (room.category === 'KELAS' && user.role === 'MAHASISWA') ||
+      isMiniSoccer;
     let academicBookingData: {
       studyProgramId?: string;
       courseId?: string;
@@ -223,7 +255,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (requiresAttachment && !uploadedFile) {
+    if (requiresAttachment && uploadedFiles.length === 0) {
       const applicantLabel = user.role === 'DOSEN' ? 'Materi perkuliahan' : 'Rundown/Proposal acara';
       return NextResponse.json(
         { error: `${applicantLabel} wajib diunggah sebagai file.` },
@@ -231,11 +263,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (uploadedFile) {
+    for (const uploadedFile of uploadedFiles) {
       const extension = path.extname(uploadedFile.name).toLowerCase();
-      if (!['.pdf', '.pptx', '.docx'].includes(extension)) {
+      if (!['.pdf', '.pptx', '.docx', '.jpg', '.png'].includes(extension)) {
         return NextResponse.json(
-          { error: 'Format file harus .pdf, .pptx, atau .docx.' },
+          { error: 'Format file harus .pdf, .pptx, .docx, .jpg, atau .png.' },
           { status: 400 }
         );
       }
@@ -287,18 +319,33 @@ export async function POST(req: NextRequest) {
       bookingCode = generateBookingCode(date);
     }
 
-    let storedAttachmentName = attachmentNameFromBody || null;
-    let attachmentUrl: string | null = null;
-    if (uploadedFile) {
+    const storedAttachments: Array<{
+      fileName: string;
+      storageKey: string;
+      mimeType: string;
+      size: number;
+    }> = [];
+    for (const uploadedFile of uploadedFiles) {
       const extension = path.extname(uploadedFile.name).toLowerCase();
       const filename = `${randomUUID()}${extension}`;
       const uploadDirectory = path.join(process.cwd(), 'storage', 'uploads');
       const filePath = path.join(uploadDirectory, filename);
       await mkdir(uploadDirectory, { recursive: true });
       await writeFile(filePath, Buffer.from(await uploadedFile.arrayBuffer()), { flag: 'wx' });
-      storedAttachmentPath = filePath;
-      storedAttachmentName = uploadedFile.name;
-      attachmentUrl = `uploads/${filename}`;
+      storedAttachmentPaths.push(filePath);
+      const mimeTypeByExtension: Record<string, string> = {
+        '.pdf': 'application/pdf',
+        '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        '.jpg': 'image/jpeg',
+        '.png': 'image/png',
+      };
+      storedAttachments.push({
+        fileName: path.basename(uploadedFile.name).replace(/[\r\n"]/g, '_'),
+        storageKey: `uploads/${filename}`,
+        mimeType: mimeTypeByExtension[extension],
+        size: uploadedFile.size,
+      });
     }
 
     let bookingType = 'CUSTOM_UMUM';
@@ -321,18 +368,36 @@ export async function POST(req: NextRequest) {
         eventCategory: eventCategory || null,
         courseClass: courseClassLabel || courseClass || null,
         ...academicBookingData,
-        participantCount: Number(body.participantCount) || Math.min(30, room.capacity),
+        participantCount,
         notes: notes || null,
-        attachmentName: storedAttachmentName,
-        attachmentUrl,
+        attachmentName: storedAttachments[0]?.fileName || attachmentNameFromBody || null,
+        attachmentUrl: storedAttachments[0]?.storageKey || null,
+        attachments: {
+          create: storedAttachments,
+        },
         status: 'PENDING',
       },
-      include: { room: true, user: true },
+      include: {
+        room: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            identifier: true,
+            role: true,
+            department: true,
+            phone: true,
+            initials: true,
+          },
+        },
+        attachments: true,
+      },
     });
 
     return NextResponse.json({ booking }, { status: 201 });
   } catch (err) {
-    if (storedAttachmentPath) {
+    for (const storedAttachmentPath of storedAttachmentPaths) {
       try {
         await unlink(storedAttachmentPath);
       } catch (cleanupError) {

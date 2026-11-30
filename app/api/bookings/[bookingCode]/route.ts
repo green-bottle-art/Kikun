@@ -18,7 +18,19 @@ export async function GET(
       where: { bookingCode },
       include: {
         room: true,
-        user: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            identifier: true,
+            role: true,
+            department: true,
+            phone: true,
+            initials: true,
+          },
+        },
+        attachments: true,
       },
     });
 
@@ -45,24 +57,88 @@ export async function PATCH(
 ) {
   try {
     const user = await getCurrentUser();
-    if (!user || !isVerifierRole(user.role)) {
-      return NextResponse.json(
-        { error: 'Hanya Verifikator Unit yang berwenang memproses pengajuan.' },
-        { status: 403 }
-      );
-    }
+    if (!user) return NextResponse.json({ error: 'Silakan login terlebih dahulu.' }, { status: 401 });
 
     const { bookingCode } = await context.params;
-    const body = await req.json();
-    const { action, verifierNote } = body; // action: 'APPROVE' | 'REJECT'
+    const payload: unknown = await req.json();
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return NextResponse.json({ error: 'Format keputusan tidak valid.' }, { status: 400 });
+    }
+    const body = payload as Record<string, unknown>;
+    const { action, verifierNote } = body;
 
     const booking = await prisma.booking.findUnique({
       where: { bookingCode },
-      include: { room: true, user: true },
+      include: {
+        room: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            identifier: true,
+            role: true,
+            department: true,
+            phone: true,
+            initials: true,
+          },
+        },
+        attachments: true,
+      },
     });
 
     if (!booking) {
       return NextResponse.json({ error: 'Pengajuan tidak ditemukan.' }, { status: 404 });
+    }
+
+    if (action === 'CANCEL') {
+      if (booking.userId !== user.id) {
+        return NextResponse.json({ error: 'Anda hanya dapat membatalkan pengajuan sendiri.' }, { status: 403 });
+      }
+      if (booking.status !== 'PENDING' && booking.status !== 'APPROVED') {
+        return NextResponse.json({ error: 'Pengajuan ini tidak dapat dibatalkan.' }, { status: 409 });
+      }
+      const cancelReason = typeof body.cancelReason === 'string' ? body.cancelReason.trim() : '';
+      if (!cancelReason) {
+        return NextResponse.json({ error: 'Alasan pembatalan wajib diisi.' }, { status: 400 });
+      }
+
+      const cancelled = await prisma.booking.updateMany({
+        where: { id: booking.id, userId: user.id, status: { in: ['PENDING', 'APPROVED'] } },
+        data: {
+          status: 'CANCELLED',
+          cancelReason,
+          cancelledBy: user.name,
+          cancelledAt: new Date(),
+        },
+      });
+      if (cancelled.count !== 1) {
+        return NextResponse.json({ error: 'Status pengajuan berubah. Muat ulang halaman dan coba lagi.' }, { status: 409 });
+      }
+      const updated = await prisma.booking.findUniqueOrThrow({
+        where: { id: booking.id },
+        include: {
+          room: true,
+          user: {
+            select: {
+              id: true,
+              email: true,
+              name: true,
+              identifier: true,
+              role: true,
+              department: true,
+              phone: true,
+              initials: true,
+            },
+          },
+          attachments: true,
+        },
+      });
+      return NextResponse.json({ booking: updated });
+    }
+
+    if (!isVerifierRole(user.role)) {
+      return NextResponse.json({ error: 'Hanya Verifikator Unit yang berwenang memproses pengajuan.' }, { status: 403 });
     }
 
     if (user.unit !== booking.authority) {
@@ -74,6 +150,10 @@ export async function PATCH(
       );
     }
 
+    if (booking.status !== 'PENDING') {
+      return NextResponse.json({ error: 'Keputusan hanya dapat diberikan pada pengajuan yang masih menunggu.' }, { status: 409 });
+    }
+
     if (action === 'REJECT') {
       const note = String(verifierNote || '').trim();
       if (!note) {
@@ -83,15 +163,21 @@ export async function PATCH(
         );
       }
 
-      const updated = await prisma.booking.update({
-        where: { bookingCode },
+      const updatedCount = await prisma.booking.updateMany({
+        where: { id: booking.id, status: 'PENDING' },
         data: {
           status: 'REJECTED',
           verifierNote: note,
           verifiedBy: user.name,
           verifiedAt: new Date(),
         },
-        include: { room: true, user: true },
+      });
+      if (updatedCount.count !== 1) {
+        return NextResponse.json({ error: 'Pengajuan telah diproses oleh pengguna lain.' }, { status: 409 });
+      }
+      const updated = await prisma.booking.findUniqueOrThrow({
+        where: { id: booking.id },
+        include: { room: true, user: { select: { id: true, email: true, name: true, identifier: true, role: true, department: true, phone: true, initials: true } }, attachments: true },
       });
       return NextResponse.json({ booking: updated });
     }
@@ -103,8 +189,8 @@ export async function PATCH(
       const letterNumber =
         booking.letterNumber || generateLetterNumber(90 + approvedCount, new Date(booking.date + 'T00:00:00'));
 
-      const updated = await prisma.booking.update({
-        where: { bookingCode },
+      const updatedCount = await prisma.booking.updateMany({
+        where: { id: booking.id, status: 'PENDING' },
         data: {
           status: 'APPROVED',
           letterNumber,
@@ -114,7 +200,13 @@ export async function PATCH(
           verifiedBy: user.name,
           verifiedAt: new Date(),
         },
-        include: { room: true, user: true },
+      });
+      if (updatedCount.count !== 1) {
+        return NextResponse.json({ error: 'Pengajuan telah diproses oleh pengguna lain.' }, { status: 409 });
+      }
+      const updated = await prisma.booking.findUniqueOrThrow({
+        where: { id: booking.id },
+        include: { room: true, user: { select: { id: true, email: true, name: true, identifier: true, role: true, department: true, phone: true, initials: true } }, attachments: true },
       });
 
       return NextResponse.json({ booking: updated });

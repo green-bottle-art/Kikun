@@ -9,6 +9,8 @@ import {
   Calendar, Clock, Building2, FileText, User, Hash, QrCode
 } from 'lucide-react';
 import { formatIndonesianDate } from '@/lib/booking-utils';
+import CancelBookingButton from '@/components/CancelBookingButton';
+import { CertificatePreview } from '@/components/CertificatePreview';
 
 interface Props {
   params: Promise<{ bookingCode: string }>;
@@ -18,6 +20,7 @@ const STATUS_CONFIG = {
   PENDING: { label: 'Menunggu Verifikasi', color: 'text-amber-700 bg-amber-50 border-amber-200', icon: <AlertCircle className="w-5 h-5" /> },
   APPROVED: { label: 'Disetujui & Surat Diterbitkan', color: 'text-emerald-700 bg-emerald-50 border-emerald-200', icon: <CheckCircle className="w-5 h-5" /> },
   REJECTED: { label: 'Ditolak', color: 'text-red-700 bg-red-50 border-red-200', icon: <XCircle className="w-5 h-5" /> },
+  CANCELLED: { label: 'Dibatalkan Pemohon', color: 'text-slate-700 bg-slate-100 border-slate-300', icon: <XCircle className="w-5 h-5" /> },
 };
 
 const AUTHORITY_LABEL: Record<string, string> = {
@@ -33,7 +36,22 @@ export default async function RiwayatDetailPage({ params }: Props) {
 
   const booking = await prisma.booking.findUnique({
     where: { bookingCode },
-    include: { room: true, user: true },
+    include: {
+      room: true,
+      user: {
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          identifier: true,
+          role: true,
+          department: true,
+          phone: true,
+          initials: true,
+        },
+      },
+      attachments: true,
+    },
   });
 
   if (!booking) notFound();
@@ -41,13 +59,14 @@ export default async function RiwayatDetailPage({ params }: Props) {
   // Non-verifier can only see their own bookings
   const isVerifier = ['ADMIN_DAAK', 'ADMIN_UPT_LAB', 'ADMIN_REKTORAT'].includes(user.role);
   if (!isVerifier && booking.userId !== user.id) notFound();
+  if (isVerifier && user.unit !== booking.authority) notFound();
 
   const statusCfg = STATUS_CONFIG[booking.status as keyof typeof STATUS_CONFIG] || STATUS_CONFIG.PENDING;
 
   const timeline = [
     { step: 'Pengajuan Dikirim', done: true, date: new Date(booking.createdAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) },
-    { step: 'Dalam Antrian Verifikasi', done: booking.status !== 'PENDING', active: booking.status === 'PENDING', date: booking.status === 'PENDING' ? 'Sedang diproses...' : '' },
-    { step: booking.status === 'REJECTED' ? 'Pengajuan Ditolak' : 'Surat Izin Diterbitkan', done: booking.status === 'APPROVED' || booking.status === 'REJECTED', isRejected: booking.status === 'REJECTED', date: booking.verifiedAt ? new Date(booking.verifiedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '' },
+    { step: booking.status === 'CANCELLED' ? 'Pembatalan oleh Pemohon' : 'Dalam Antrian Verifikasi', done: booking.status !== 'PENDING', active: booking.status === 'PENDING', date: booking.status === 'CANCELLED' && booking.cancelledAt ? new Date(booking.cancelledAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : booking.status === 'PENDING' ? 'Sedang diproses...' : '' },
+    { step: booking.status === 'REJECTED' ? 'Pengajuan Ditolak' : booking.status === 'CANCELLED' ? 'Slot Ruangan Dibebaskan' : 'Surat Izin Diterbitkan', done: booking.status === 'APPROVED' || booking.status === 'REJECTED' || booking.status === 'CANCELLED', isRejected: booking.status === 'REJECTED' || booking.status === 'CANCELLED', date: booking.status === 'CANCELLED' && booking.cancelledAt ? new Date(booking.cancelledAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : booking.verifiedAt ? new Date(booking.verifiedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '' },
   ];
 
   return (
@@ -91,6 +110,44 @@ export default async function RiwayatDetailPage({ params }: Props) {
               </a>
             )}
           </div>
+          {!isVerifier && (booking.status === 'PENDING' || booking.status === 'APPROVED') && (
+            <div className="mb-6 flex justify-end">
+              <CancelBookingButton bookingCode={bookingCode} />
+            </div>
+          )}
+          {booking.status === 'APPROVED' && (
+            <CertificatePreview
+              bookingCode={booking.bookingCode}
+              letterNumber={booking.letterNumber}
+              authority={booking.authority}
+              name={booking.user.name}
+              role={booking.user.role}
+              identifier={booking.user.identifier}
+              department={booking.user.department}
+              phone={booking.user.phone}
+              roomName={booking.room.name}
+              building={booking.room.building}
+              floor={booking.room.floor}
+              purposeTitle={booking.purposeTitle}
+              date={booking.date}
+              startTime={booking.startTime}
+              endTime={booking.endTime}
+              eventCategory={booking.eventCategory}
+              courseClass={booking.courseClass}
+              verifiedAt={booking.verifiedAt}
+            />
+          )}
+          {booking.status === 'CANCELLED' && booking.cancelReason && (
+            <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
+              <p className="text-sm font-semibold text-slate-800">Alasan Pembatalan</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{booking.cancelReason}</p>
+              {booking.cancelledAt && (
+                <p className="mt-2 text-xs text-slate-500">
+                  Dibatalkan pada {new Date(booking.cancelledAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             {/* Left: Details */}
@@ -156,22 +213,24 @@ export default async function RiwayatDetailPage({ params }: Props) {
               </div>
 
               {/* Attachment */}
-              {booking.attachmentName && (
+              {(booking.attachments.length > 0 || booking.attachmentName) && (
                 <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
                   <h2 className="font-semibold text-slate-800 mb-3 flex items-center gap-2">
                     <FileText className="w-4 h-4 text-violet-500" /> Dokumen Terlampir
                   </h2>
-                  <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
-                    <FileText className="w-8 h-8 text-violet-400" />
-                    {booking.attachmentUrl ? (
-                      <a
-                        href={`/api/bookings/${bookingCode}/attachment`}
-                        className="text-sm text-violet-700 font-medium flex-1 hover:underline"
-                      >
-                        {booking.attachmentName}
-                      </a>
-                    ) : (
-                      <span className="text-sm text-slate-700 font-medium flex-1">{booking.attachmentName}</span>
+                  <div className="space-y-2">
+                    {booking.attachments.map((attachment) => (
+                      <div key={attachment.id} className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <FileText className="h-6 w-6 shrink-0 text-violet-400" />
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-700">{attachment.fileName}</span>
+                        <a href={`/api/bookings/${bookingCode}/attachments/${attachment.id}`} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-violet-700 hover:underline">Unduh / Buka File</a>
+                      </div>
+                    ))}
+                    {booking.attachments.length === 0 && booking.attachmentName && booking.attachmentUrl && (
+                      <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <FileText className="h-6 w-6 shrink-0 text-violet-400" />
+                        <a href={`/api/bookings/${bookingCode}/attachment`} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-violet-700 hover:underline">{booking.attachmentName}</a>
+                      </div>
                     )}
                   </div>
                 </div>

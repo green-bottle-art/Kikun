@@ -46,27 +46,7 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
 
   const isRestrictedRoom = room.isDosenOnly || room.category === 'LAB_STUDIO';
   if (isRestrictedRoom && user.role === 'MAHASISWA') {
-    return (
-      <>
-        <Navbar user={user} />
-        <main className="max-w-2xl mx-auto px-4 py-24 text-center">
-          <div className="w-16 h-16 rounded-full bg-amber-50 flex items-center justify-center mx-auto mb-4">
-            <span className="text-3xl">🔒</span>
-          </div>
-          <h1 className="text-2xl font-headline font-bold text-slate-900 mb-3">Akses Dibatasi</h1>
-          <p className="text-slate-500 mb-6">
-            <strong>{room.name}</strong>{' '}
-            {room.category === 'LAB_STUDIO'
-              ? 'khusus untuk pemesanan oleh Dosen.'
-              : 'hanya dapat dipesan oleh Dosen & Karyawan AMIKOM Yogyakarta.'}
-          </p>
-          <Link href="/ruangan" className="inline-flex items-center gap-2 text-violet-700 hover:underline">
-            <ArrowLeft className="w-4 h-4" /> Kembali ke Katalog
-          </Link>
-        </main>
-        <Footer />
-      </>
-    );
+    redirect('/ruangan');
   }
 
   const academicPrograms =

@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     if (status && status !== 'ALL') {
       where.status = status;
     } else {
-      where.status = { in: ['APPROVED', 'REJECTED'] };
+      where.status = { in: ['APPROVED', 'REJECTED', 'CANCELLED'] };
     }
 
     const bookings = await prisma.booking.findMany({
@@ -53,6 +53,7 @@ export async function GET(req: NextRequest) {
       'Status Keputusan': b.status,
       'Diverifikasi Oleh': b.verifiedBy || '-',
       Catatan: b.verifierNote || '-',
+      'Alasan Pembatalan': b.cancelReason || '-',
     }));
 
     const ws = XLSX.utils.json_to_sheet(rows);

@@ -21,6 +21,8 @@ type BookingItem = {
   courseClass: string | null;
   bookingType: string;
   createdAt: string;
+  cancelReason: string | null;
+  cancelledAt: string | null;
   room: { name: string; code: string; building: string; category: string };
   user: { name: string; role: string };
 };
@@ -41,9 +43,14 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.
     color: 'bg-red-50 text-red-700 border-red-200',
     icon: <XCircle className="w-3.5 h-3.5" />,
   },
+  CANCELLED: {
+    label: 'Dibatalkan',
+    color: 'bg-slate-100 text-slate-600 border-slate-300',
+    icon: <XCircle className="w-3.5 h-3.5" />,
+  },
 };
 
-const FILTER_TABS = ['Semua', 'Disetujui', 'Menunggu', 'Ditolak'];
+const FILTER_TABS = ['Semua', 'Menunggu', 'Disetujui', 'Ditolak', 'Dibatalkan'];
 
 export default function RiwayatClient() {
   const [bookings, setBookings] = useState<BookingItem[]>([]);
@@ -65,7 +72,8 @@ export default function RiwayatClient() {
       activeTab === 'Semua' ||
       (activeTab === 'Disetujui' && b.status === 'APPROVED') ||
       (activeTab === 'Menunggu' && b.status === 'PENDING') ||
-      (activeTab === 'Ditolak' && b.status === 'REJECTED');
+      (activeTab === 'Ditolak' && b.status === 'REJECTED') ||
+      (activeTab === 'Dibatalkan' && b.status === 'CANCELLED');
     const searchMatch =
       !search ||
       b.bookingCode.toLowerCase().includes(search.toLowerCase()) ||
@@ -147,6 +155,12 @@ export default function RiwayatClient() {
                       </div>
                       <h3 className="text-base font-semibold text-slate-900 truncate">{b.room.name}</h3>
                       <p className="text-sm text-slate-500 truncate">{b.purposeTitle}</p>
+                      {b.status === 'CANCELLED' && b.cancelReason && (
+                        <p className="mt-1 text-xs text-slate-500">
+                          Alasan pembatalan: {b.cancelReason}
+                          {b.cancelledAt && ` • ${new Date(b.cancelledAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}`}
+                        </p>
+                      )}
                       <div className="flex items-center gap-4 mt-2 text-xs text-slate-400 flex-wrap">
                         <span className="flex items-center gap-1">
                           <Calendar className="w-3.5 h-3.5" />

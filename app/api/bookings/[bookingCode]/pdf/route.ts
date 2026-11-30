@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import QRCode from 'qrcode';
 import { prisma } from '@/lib/prisma';
-import { formatDuration, formatIndonesianDate } from '@/lib/booking-utils';
+import { formatIndonesianDate } from '@/lib/booking-utils';
 import { getAuthorityLabel } from '@/lib/auth';
 
 export async function GET(
@@ -46,255 +47,79 @@ export async function GET(
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const fontMono = await pdfDoc.embedFont(StandardFonts.CourierBold);
+    const fontItalic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
 
     const purple = rgb(0.298, 0.114, 0.584); // #4C1D95
     const dark = rgb(0.059, 0.09, 0.165); // #0F172A
     const muted = rgb(0.392, 0.455, 0.545); // #64748B
     const lightBg = rgb(0.973, 0.98, 0.988); // #F8FAFC
-    const mintText = rgb(0.024, 0.373, 0.275); // #065F46
-    const mintBg = rgb(0.925, 0.992, 0.961); // #ECFDF5
     const borderCol = rgb(0.886, 0.91, 0.941); // #E2E8F0
 
-    // Top Purple Accent Bar
-    page.drawRectangle({
-      x: 0,
-      y: height - 12,
-      width,
-      height: 12,
-      color: purple,
-    });
+    page.drawRectangle({ x: 0, y: height - 10, width, height: 10, color: purple });
 
-    const logoY = height - 56;
-    const kikunWidth = fontBold.widthOfTextAtSize('Kikun', 24);
-    page.drawText('Kikun', {
-      x: 50,
-      y: logoY,
-      size: 24,
-      font: fontBold,
-      color: dark,
-    });
-    const amikomWidth = fontBold.widthOfTextAtSize('AMIKOM', 11) + 16;
-    const amikomX = 50 + kikunWidth + 10;
-    page.drawRectangle({
-      x: amikomX,
-      y: logoY + 1,
-      width: amikomWidth,
-      height: 22,
-      color: purple,
-    });
-    page.drawText('AMIKOM', {
-      x: amikomX + 8,
-      y: logoY + 7,
-      size: 11,
-      font: fontBold,
-      color: rgb(1, 1, 1),
-    });
-    const dividerX = amikomX + amikomWidth + 18;
-    page.drawLine({
-      start: { x: dividerX, y: logoY },
-      end: { x: dividerX, y: logoY + 24 },
-      thickness: 1,
-      color: borderCol,
-    });
-    page.drawText('Smart Scheduling', {
-      x: dividerX + 12,
-      y: logoY + 5,
-      size: 14,
-      font: fontRegular,
-      color: muted,
-    });
+    // Letterhead
+    page.drawRectangle({ x: 51, y: height - 73, width: 35, height: 34, borderColor: purple, borderWidth: 2 });
+    page.drawRectangle({ x: 59, y: height - 68, width: 7, height: 8, color: purple });
+    page.drawRectangle({ x: 71, y: height - 68, width: 7, height: 8, color: purple });
+    page.drawRectangle({ x: 63, y: height - 73, width: 10, height: 14, color: purple });
+    page.drawText('YAYASAN AMIKOM YOGYAKARTA', { x: 104, y: height - 44, size: 8.5, font: fontRegular, color: dark });
+    page.drawText('UNIVERSITAS AMIKOM YOGYAKARTA', { x: 104, y: height - 59, size: 14, font: fontBold, color: purple });
+    page.drawText('Bagian Rumah Tangga & Sarana Prasarana | Portal Layanan Kikun', { x: 104, y: height - 74, size: 8, font: fontRegular, color: dark });
+    page.drawText('Jl. Ring Road Utara, Condong Catur, Sleman, Yogyakarta | Telp. (0274) 884201', { x: 104, y: height - 87, size: 7.5, font: fontRegular, color: muted });
+    page.drawLine({ start: { x: 50, y: height - 101 }, end: { x: width - 50, y: height - 101 }, thickness: 2, color: purple });
+    page.drawLine({ start: { x: 50, y: height - 105 }, end: { x: width - 50, y: height - 105 }, thickness: 0.7, color: purple });
 
-    // Official University Header (Kop Surat)
-    page.drawText('UNIVERSITAS AMIKOM YOGYAKARTA', {
-      x: 50,
-      y: height - 83,
-      size: 10,
-      font: fontBold,
-      color: purple,
-    });
-    page.drawText('SISTEM PEMINJAMAN RUANGAN & FASILITAS KAMPUS TERPADU', {
-      x: 50,
-      y: height - 97,
-      size: 8.5,
-      font: fontBold,
-      color: dark,
-    });
-    page.drawText(
-      'Jl. Ring Road Utara, Condong Catur, Sleman, Yogyakarta • Telp. (0274) 884201',
-      {
-        x: 50,
-        y: height - 110,
-        size: 8,
-        font: fontRegular,
-        color: muted,
-      }
-    );
-
-    // Divider line
-    page.drawLine({
-      start: { x: 50, y: height - 119 },
-      end: { x: width - 50, y: height - 119 },
-      thickness: 2,
-      color: purple,
-    });
-
-    // Title
-    page.drawText('SURAT IZIN PENGGUNAAN RUANGAN KAMPUS', {
-      x: 50,
-      y: height - 151,
-      size: 13.5,
-      font: fontBold,
-      color: dark,
-    });
-    page.drawText(`Nomor Surat : ${booking.letterNumber || '-'}`, {
-      x: 50,
-      y: height - 171,
-      size: 10,
-      font: fontMono,
-      color: purple,
-    });
-    page.drawText(`Kode Booking: ${booking.bookingCode}`, {
-      x: 50,
-      y: height - 186,
-      size: 10,
-      font: fontMono,
-      color: dark,
-    });
-
-    // Status Badge
-    page.drawRectangle({
-      x: width - 205,
-      y: height - 185,
-      width: 155,
-      height: 24,
-      color: mintBg,
-      borderColor: mintText,
-      borderWidth: 1,
-    });
-    page.drawText('DISETUJUI & TERKUNCI', {
-      x: width - 191,
-      y: height - 160,
-      size: 9,
-      font: fontBold,
-      color: mintText,
-    });
-
-    // Details Box
-    const boxTop = height - 212;
-    const boxHeight = 310;
-    page.drawRectangle({
-      x: 50,
-      y: boxTop - boxHeight,
-      width: width - 100,
-      height: boxHeight,
-      color: lightBg,
-      borderColor: borderCol,
-      borderWidth: 1,
-    });
+    const title = 'SURAT PENGESAHAN PEMINJAMAN FASILITAS';
+    const titleSize = 12;
+    const titleWidth = fontBold.widthOfTextAtSize(title, titleSize);
+    page.drawText(title, { x: (width - titleWidth) / 2, y: height - 137, size: titleSize, font: fontBold, color: dark });
+    page.drawLine({ start: { x: (width - titleWidth) / 2, y: height - 140 }, end: { x: (width + titleWidth) / 2, y: height - 140 }, thickness: 1.5, color: dark });
+    const sequence = booking.letterNumber?.split('/')[0] || '089';
+    page.drawText(`Nomor: ${sequence}/KIKUN-AMK/${booking.authority}/XI/2026`, { x: 50, y: height - 158, size: 9, font: fontMono, color: purple });
 
     const rows: Array<[string, string]> = [
       ['Nama Pemohon', `${booking.user.name} (${booking.user.role})`],
-      ['NIM / NIK', booking.user.identifier],
-      ['Program Studi / Unit', booking.user.department],
-      ['Ruangan Dipinjam', `${booking.room.name} (${booking.room.building}, Lt. ${booking.room.floor})`],
-      ['Kapasitas / Luas', `${booking.room.capacity} Kursi • ${booking.room.areaSqm} m2`],
-      ['Tanggal Peminjaman', formatIndonesianDate(booking.date)],
-      [
-        'Waktu & Durasi',
-        `${booking.startTime} - ${booking.endTime} WIB (${formatDuration(booking.durationMinutes)})`,
-      ],
-      ['Keperluan / Agenda', booking.purposeTitle],
-      ['Kelas / Kategori', booking.courseClass || booking.eventCategory || '-'],
-      ['Unit Persetujuan', getAuthorityLabel(booking.authority)],
-      ['Diverifikasi Oleh', booking.verifiedBy || 'Admin Unit'],
-      ['Catatan Verifikator', booking.verifierNote || '-'],
+      [booking.user.role === 'DOSEN' ? 'NIDN / Fakultas' : 'NIM / Program Studi', `${booking.user.identifier} / ${booking.user.department}`],
+      ['Kontak Penanggung Jawab', booking.user.phone || '-'],
+      ['Fasilitas / Ruangan', `${booking.room.name} - ${booking.room.building}${booking.room.floor > 0 ? `, Lantai ${booking.room.floor}` : ', Area Outdoor'}`],
+      ['Nama Kegiatan', booking.purposeTitle],
+      ['Hari, Tanggal & Waktu', `${formatIndonesianDate(booking.date)}, ${booking.startTime}-${booking.endTime} WIB`],
+      ['Unit Penyetuju', getAuthorityLabel(booking.authority)],
     ];
-
-    let cursorY = boxTop - 26;
+    const tableTop = height - 180;
+    const tableBottom = tableTop - 7 * 35 - 12;
+    page.drawRectangle({ x: 50, y: tableBottom, width: width - 100, height: tableTop - tableBottom, color: lightBg, borderColor: borderCol, borderWidth: 1 });
+    let cursorY = tableTop - 25;
     for (const [label, value] of rows) {
-      page.drawText(label, {
-        x: 68,
-        y: cursorY,
-        size: 9.5,
-        font: fontRegular,
-        color: muted,
-      });
-      page.drawText(':', {
-        x: 195,
-        y: cursorY,
-        size: 9.5,
-        font: fontRegular,
-        color: muted,
-      });
-      const safeVal = value.length > 56 ? value.slice(0, 53) + '...' : value;
-      page.drawText(safeVal, {
-        x: 208,
-        y: cursorY,
-        size: 9.5,
-        font: fontBold,
-        color: dark,
-      });
-      cursorY -= 24;
+      page.drawText(label, { x: 64, y: cursorY, size: 8.5, font: fontRegular, color: muted });
+      page.drawText(':', { x: 190, y: cursorY, size: 8.5, font: fontRegular, color: muted });
+      const safeValue = value.length > 62 ? `${value.slice(0, 59)}...` : value;
+      page.drawText(safeValue, { x: 204, y: cursorY, size: 8.5, font: fontBold, color: dark });
+      page.drawLine({ start: { x: 64, y: cursorY - 11 }, end: { x: width - 64, y: cursorY - 11 }, thickness: 0.45, color: borderCol });
+      cursorY -= 35;
     }
 
-    // QR Code Verification Section
     const qrImage = await pdfDoc.embedPng(qrBytes);
-    const qrY = boxTop - boxHeight - 165;
+    const qrY = 250;
+    page.drawRectangle({ x: 50, y: qrY, width: 235, height: 128, borderColor: borderCol, borderWidth: 1 });
+    page.drawImage(qrImage, { x: 62, y: qrY + 16, width: 96, height: 96 });
+    page.drawText('DOKUMEN SAH ELEKTRONIK (TTE)', { x: 168, y: qrY + 94, size: 8, font: fontBold, color: purple });
+    page.drawText(`ID Booking: ${booking.bookingCode}`, { x: 168, y: qrY + 73, size: 7.5, font: fontMono, color: dark });
+    page.drawText(`Tanggal: ${formatIndonesianDate(booking.date)}`, { x: 168, y: qrY + 57, size: 7, font: fontRegular, color: muted });
+    page.drawText('Pindai QR untuk verifikasi dokumen.', { x: 168, y: qrY + 39, size: 7, font: fontRegular, color: muted });
 
-    page.drawRectangle({
-      x: 50,
-      y: qrY,
-      width: width - 100,
-      height: 140,
-      borderColor: borderCol,
-      borderWidth: 1,
-    });
-
-    page.drawImage(qrImage, {
-      x: 68,
-      y: qrY + 15,
-      width: 110,
-      height: 110,
-    });
-
-    page.drawText('VALIDASI KEASLIAN DOKUMEN (QR CODE)', {
-      x: 196,
-      y: qrY + 105,
-      size: 10.5,
-      font: fontBold,
-      color: purple,
-    });
-    page.drawText(
-      'Pindai QR Code di samping untuk memverifikasi status izin ruangan secara real-time',
-      {
-        x: 196,
-        y: qrY + 86,
-        size: 9,
-        font: fontRegular,
-        color: dark,
-      }
-    );
-    page.drawText('melalui portal resmi Kikun Universitas AMIKOM Yogyakarta.', {
-      x: 196,
-      y: qrY + 72,
-      size: 9,
-      font: fontRegular,
-      color: dark,
-    });
-    page.drawText(`URL Verifikasi: ${verifyUrl}`, {
-      x: 196,
-      y: qrY + 46,
-      size: 8.5,
-      font: fontMono,
-      color: muted,
-    });
-    page.drawText('Dokumen ini diterbitkan secara elektronik dan sah tanpa tanda tangan basah.', {
-      x: 196,
-      y: qrY + 24,
-      size: 8,
-      font: fontRegular,
-      color: muted,
-    });
+    const signatureHash = createHash('sha256')
+      .update(`${booking.bookingCode}|${booking.verifiedAt?.toISOString() || ''}`)
+      .digest('hex')
+      .toUpperCase();
+    page.drawText(`Yogyakarta, ${formatIndonesianDate(booking.verifiedAt?.toISOString().slice(0, 10) || booking.date)}`, { x: 330, y: qrY + 110, size: 8, font: fontRegular, color: dark });
+    page.drawText('Kepala Bagian Rumah Tangga & Sarpras,', { x: 330, y: qrY + 95, size: 7.5, font: fontRegular, color: dark });
+    page.drawEllipse({ x: 420, y: qrY + 60, xScale: 25, yScale: 25, borderColor: purple, borderWidth: 1.5 });
+    page.drawText('AMIKOM', { x: 401, y: qrY + 60, size: 6.5, font: fontBold, color: purple });
+    page.drawText('Hendra Wijaya', { x: 372, y: qrY + 36, size: 11, font: fontItalic, color: purple });
+    page.drawText('Drs. Hendra Wijaya, M.Kom.', { x: 330, y: qrY + 20, size: 8, font: fontBold, color: dark });
+    page.drawText(`NIK. 198.382.118 | TTE: SHA256-${signatureHash.slice(0, 16)}`, { x: 330, y: qrY + 7, size: 6.5, font: fontMono, color: muted });
+    page.drawText(`Verifikasi: ${verifyUrl}`, { x: 50, y: 223, size: 6.5, font: fontMono, color: muted });
 
     const pdfBytes = await pdfDoc.save();
 

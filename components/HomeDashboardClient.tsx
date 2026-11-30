@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowRight,
@@ -37,13 +38,27 @@ interface HomeDashboardClientProps {
     kelas: number;
     lab: number;
     umum: number;
+    total: number;
   };
   recentBookings: BookingSummary[];
   verifierPendingCount: number;
   verifierApprovedCount: number;
 }
 
-const MAHASISWA_SLIDES = [
+interface HeroSlide {
+  line1: string;
+  line2: string;
+  lineNext: string;
+  subtitle: string;
+  roomLabel: string;
+  statusPill: string;
+  image?: string;
+  tabTitle: string;
+  tabSub: string;
+  href: string;
+}
+
+const MAHASISWA_SLIDES: HeroSlide[] = [
   {
     line1: 'Pesan Ruangan',
     line2: 'Dalam Satu Klik',
@@ -51,7 +66,8 @@ const MAHASISWA_SLIDES = [
     subtitle:
       'Data profil Anda terisi otomatis dari kredensial kampus. Pilih ruangan dan ajukan langsung ke DAAK, UPT Lab, atau Rektorat.',
     roomLabel: 'Ruang Cinema • Gedung Unit VI',
-    statusPill: 'Tersedia • Bebas Bentrok Simulasi',
+    statusPill: 'Tersedia',
+    image: '/images/ruang-cinema.jpg',
     tabTitle: '01. Ruang Kelas',
     tabSub: 'Persetujuan DAAK',
     href: '/ruangan?category=KELAS',
@@ -63,7 +79,8 @@ const MAHASISWA_SLIDES = [
     subtitle:
       'Akses 19 Lab PC dan 6 Studio Broadcasting/Arsitektur dengan spesifikasi perangkat lengkap dan pengecekan jadwal otomatis.',
     roomLabel: 'Lab. L.2.4.1 • Gedung Lab Lt. 2',
-    statusPill: '40 Workstation • Siap Digunakan',
+    statusPill: '40 Workstation',
+    image: '/images/lab-731-1-2048x1367.jpg' ,
     tabTitle: '02. Lab & Studio',
     tabSub: 'Persetujuan UPT Lab',
     href: '/ruangan?category=LAB_STUDIO',
@@ -75,7 +92,8 @@ const MAHASISWA_SLIDES = [
     subtitle:
       'Selenggarakan seminar nasional, screening film, atau diskusi mahasiswa di Ruang Cinema, Citra 1/2, dan Basement.',
     roomLabel: 'Ruang Citra 1 • Gedung Unit II',
-    statusPill: 'Kapasitas 165–500 Orang',
+    statusPill: 'Kapasitas 70–100 Orang',
+    image: '/images/WhatsApp-Image-2024-07-30-at-190743-3843251385.webp' ,
     tabTitle: '03. Cinema & Aula',
     tabSub: 'Persetujuan Rektorat',
     href: '/ruangan?category=FASILITAS_UMUM',
@@ -88,21 +106,23 @@ const MAHASISWA_SLIDES = [
       'Unduh Surat Izin Resmi ber-QR Code dalam format PDF seketika setelah pengajuan Anda disetujui oleh Admin Unit.',
     roomLabel: 'Portal Riwayat & Surat Izin',
     statusPill: 'Verifikasi QR Real-Time',
+    image: '/images/qr.jpg',
     tabTitle: '04. Riwayat & PDF',
     tabSub: 'Unduh Surat Izin QR',
     href: '/riwayat',
   },
 ];
 
-const DOSEN_SLIDES = [
+const DOSEN_SLIDES: HeroSlide[] = [
   {
     line1: 'Atur Kelas Pengganti',
     line2: 'Dalam Satu Klik',
     lineNext: 'Template 2 SKS',
     subtitle:
-      'Data profil dan mata kuliah terisi otomatis dari kredensial Dosen. Pilih ruang kelas dengan durasi baku 2 SKS (100 Menit) atau pesan Ruang Meeting.',
+      'Data dan mata kuliah terisi otomatis. Pilih ruang kelas dengan durasi baku 2 SKS (100 Menit) atau pesan Ruang Meeting.',
     roomLabel: 'Ruang Kelas IV.3.2 • Gedung Unit IV',
-    statusPill: 'Tersedia • Bebas Bentrok Simulasi DAAK',
+    statusPill: 'Tersedia',
+    image: '/images/ruang-kuliah-inter-300x225.png',
     tabTitle: '01. Kelas Pengganti',
     tabSub: 'Template 2 SKS • DAAK',
     href: '/ruangan?category=KELAS',
@@ -112,9 +132,10 @@ const DOSEN_SLIDES = [
     line2: 'Ruang Meeting',
     lineNext: 'Khusus Dosen',
     subtitle:
-      'Akses eksklusif 4 Ruang Meeting (Meeting IV, Meeting BSC, Meeting III Dalam & Luar) dengan persetujuan cepat Rektorat.',
+      'Akses 4 Ruang Meeting (Meeting IV, Meeting BSC, Meeting III Dalam & Luar) dengan persetujuan cepat Rektorat.',
     roomLabel: 'Ruang Meeting BSC • Unit BSC',
     statusPill: 'Khusus Dosen & Karyawan',
+    image: '/images/IMG-20261119-WA0114-scaled.jpg',
     tabTitle: '02. Ruang Meeting',
     tabSub: 'Khusus Dosen • Rektorat',
     href: '/ruangan?category=FASILITAS_UMUM',
@@ -127,6 +148,7 @@ const DOSEN_SLIDES = [
       'Ajukan jadwal praktikum tambahan atau riset AI/FES di 29 Laboratorium dan Studio dengan durasi fleksibel.',
     roomLabel: 'Laboratorium AI • Gedung Unit II',
     statusPill: '30 GPU Workstation • Tersedia',
+    image: '/images/labpraktikum-1.jpeg',
     tabTitle: '03. Lab & Studio',
     tabSub: 'Praktikum • UPT Lab',
     href: '/ruangan?category=LAB_STUDIO',
@@ -136,9 +158,10 @@ const DOSEN_SLIDES = [
     line2: 'Cinema & Aula',
     lineNext: 'Persetujuan Rektorat',
     subtitle:
-      'Gunakan Ruang Cinema atau Ruang Citra untuk kuliah umum, yudisium, dan seminar akademik tingkat fakultas.',
+      'Ruang Cinema atau Ruang Citra dapat digunakan untuk kuliah umum, yudisium, dan seminar akademik tingkat fakultas.',
     roomLabel: 'Ruang Cinema • Gedung Unit VI',
     statusPill: '250 Kursi Auditorium',
+    image: '/images/ruang-cinema.jpg',
     tabTitle: '04. Cinema & Aula',
     tabSub: 'Agenda Akademik • Rektorat',
     href: '/ruangan?category=FASILITAS_UMUM',
@@ -161,6 +184,27 @@ export function HomeDashboardClient({
   const slides = isDosen ? DOSEN_SLIDES : MAHASISWA_SLIDES;
   const [activeSlide, setActiveSlide] = useState(0);
   const [unitFilter, setUnitFilter] = useState<'ALL' | 'DAAK' | 'UPT_LAB' | 'REKTORAT'>('ALL');
+  const [heroHovered, setHeroHovered] = useState(false);
+  const [manualSlidePause, setManualSlidePause] = useState(false);
+
+  useEffect(() => {
+    if (heroHovered || manualSlidePause) return;
+    const intervalId = window.setInterval(() => {
+      setActiveSlide((current) => (current + 1) % slides.length);
+    }, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [heroHovered, manualSlidePause, slides.length]);
+
+  useEffect(() => {
+    if (!manualSlidePause) return;
+    const timeoutId = window.setTimeout(() => setManualSlidePause(false), 5000);
+    return () => window.clearTimeout(timeoutId);
+  }, [manualSlidePause, activeSlide]);
+
+  function selectHeroSlide(index: number) {
+    setActiveSlide(index);
+    setManualSlidePause(true);
+  }
 
   const currentSlide = slides[activeSlide];
 
@@ -175,7 +219,7 @@ export function HomeDashboardClient({
     return (
       <main className="flex-1 w-full">
         {/* Verifier Hero Section */}
-        <section className="w-full max-w-[1200px] mx-auto px-page-margin pt-8 pb-6">
+          <section className="w-full max-w-300 mx-auto px-page-margin pt-8 pb-6">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -205,7 +249,7 @@ export function HomeDashboardClient({
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-light-outline-variant bg-white shadow-sm">
                 <span className="w-2 h-2 rounded-full bg-mint-dot shrink-0" />
                 <span className="font-label text-[12px] font-medium text-light-on-surface">
-                  #PortalVerifikatorAMIKOM • Kredensial Aktif: {unitLabel}
+                  Dashboard Admin KIKUN AMIKOM • Jumlah ruangan yang dimiliki: {unitLabel}
                 </span>
               </div>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-light-outline-variant">
@@ -291,7 +335,7 @@ export function HomeDashboardClient({
         </section>
 
         {/* Verifier Operational Metrics */}
-        <section className="w-full max-w-[1200px] mx-auto px-page-margin py-6 flex flex-col gap-6">
+        <section className="w-full max-w-300 mx-auto px-page-margin py-6 flex flex-col gap-6">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
               <h2 className="font-headline text-[24px] font-bold text-light-on-surface">
@@ -351,7 +395,7 @@ export function HomeDashboardClient({
               >
                 <div className="flex flex-col gap-3">
                   <span className="font-headline text-[44px] leading-none font-extrabold text-amikom-purple tabular-nums">
-                    91
+                    {counts.total}
                   </span>
                   <h3 className="font-headline text-[16px] font-bold">Total Ruangan Terdata</h3>
                   <p className="font-body text-[13px] text-text-muted">
@@ -373,7 +417,11 @@ export function HomeDashboardClient({
   return (
     <main className="flex-1 w-full">
       {/* Section 1: Signature Telkom-Style Interactive Hero Stage */}
-      <section className="w-full max-w-[1200px] mx-auto px-page-margin pt-8 pb-6">
+      <section
+        onMouseEnter={() => setHeroHovered(true)}
+        onMouseLeave={() => setHeroHovered(false)}
+        className="w-full max-w-300 mx-auto px-page-margin pt-8 pb-6"
+      >
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -460,17 +508,23 @@ export function HomeDashboardClient({
                     </span>
                     <ArrowRight className="w-4 h-4" />
                   </Link>
-                  <Link
-                    href="/ruangan"
-                    className="inline-flex items-center gap-1.5 font-label text-[14px] font-semibold text-amikom-purple hover:underline underline-offset-4 whitespace-nowrap"
-                  >
-                    Lihat Semua 91 Ruangan
-                  </Link>
                 </div>
               </div>
 
               {/* Right Column: Visual Card */}
-              <div className="relative rounded-lg overflow-hidden border border-light-outline-variant bg-gradient-to-br from-[#260059] via-[#4C1D95] to-[#6D28D9] shadow-md aspect-[16/10] flex items-center justify-center p-6">
+            <div className="relative rounded-lg overflow-hidden border border-light-outline-variant bg-linear-to-br from-light-on-primary-container via-[#4C1D95] to-[#6D28D9] shadow-md aspect-16/10 flex items-center justify-center p-6">
+              {currentSlide.image ? (
+                <>
+                  <Image
+                    src={currentSlide.image}
+                    alt={currentSlide.roomLabel}
+                    fill
+                    sizes="(min-width: 1024px) 50vw, 100vw"
+                    className="object-cover transition-transform duration-500 hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-linear-to-t from-black/70 via-purple-950/20 to-black/15" />
+                </>
+              ) : (
                 <div className="text-center text-white/90 flex flex-col items-center gap-2">
                   <Building2 className="w-12 h-12 text-white/80" />
                   <p className="font-headline text-[18px] font-bold">{currentSlide.roomLabel}</p>
@@ -478,19 +532,22 @@ export function HomeDashboardClient({
                     Universitas AMIKOM Yogyakarta
                   </p>
                 </div>
-                <div className="absolute top-3.5 left-3.5 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md border border-light-outline-variant shadow-sm">
-                  <span className="w-2 h-2 rounded-full bg-mint-dot shrink-0" />
-                  <span className="font-label text-[12px] font-medium text-light-on-surface">
-                    {currentSlide.statusPill}
-                  </span>
-                </div>
-                <div className="absolute bottom-3.5 left-3.5 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-md border border-light-outline-variant shadow-sm">
-                  <MapPin className="w-4 h-4 text-amikom-purple" />
-                  <span className="font-label text-[12px] font-medium text-light-on-surface">
-                    {currentSlide.roomLabel}
-                  </span>
-                </div>
+              )}
+
+              <div className="absolute top-3.5 left-3.5 z-10 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md border border-light-outline-variant shadow-sm">
+                <span className="w-2 h-2 rounded-full bg-mint-dot shrink-0" />
+                <span className="font-label text-[12px] font-medium text-light-on-surface">
+                  {currentSlide.statusPill}
+                </span>
               </div>
+
+              <div className="absolute bottom-3.5 left-3.5 z-10 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-md border border-light-outline-variant shadow-sm">
+                <MapPin className="w-4 h-4 text-amikom-purple" />
+                <span className="font-label text-[12px] font-medium text-light-on-surface">
+                  {currentSlide.roomLabel}
+                </span>
+              </div>
+            </div>
             </motion.div>
           </AnimatePresence>
 
@@ -508,7 +565,7 @@ export function HomeDashboardClient({
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setActiveSlide(idx)}
+                  onClick={() => selectHeroSlide(idx)}
                   className="relative text-left px-4 py-3 bg-white hover:bg-light-surface transition-colors"
                 >
                   {active && (
@@ -533,15 +590,15 @@ export function HomeDashboardClient({
         </motion.div>
       </section>
 
-      {/* Section 2: Fasilitas Terpadu AMIKOM (52 / 29 / 10) */}
-      <section className="w-full max-w-[1200px] mx-auto px-page-margin py-6 flex flex-col gap-6">
+      {/* Section 2: Fasilitas Terpadu AMIKOM */}
+      <section className="w-full max-w-300 mx-auto px-page-margin py-6 flex flex-col gap-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h2 className="font-headline text-[24px] font-bold text-light-on-surface">
               Fasilitas Terpadu AMIKOM
             </h2>
             <p className="font-body text-[14px] text-text-muted">
-              Seluruh data kapasitas dan spesifikasi 91 ruangan terintegrasi dalam satu portal.
+              Seluruh data kapasitas dan spesifikasi {counts.total} ruangan terintegrasi dalam satu portal.
             </p>
           </div>
 
@@ -596,7 +653,7 @@ export function HomeDashboardClient({
             </motion.div>
           )}
 
-          {(unitFilter === 'ALL' || unitFilter === 'UPT_LAB') && (
+          {(user.role !== 'MAHASISWA' && (unitFilter === 'ALL' || unitFilter === 'UPT_LAB')) && (
             <motion.div whileHover={{ y: -4 }} transition={{ duration: 0.15 }}>
               <Link
                 href="/ruangan?category=LAB_STUDIO"
@@ -634,10 +691,12 @@ export function HomeDashboardClient({
                     {counts.umum}
                   </span>
                   <h3 className="font-headline text-[16px] font-bold text-light-on-surface">
-                    Cinema, Citra &amp; Meeting
+                    {isDosen ? 'Cinema, Citra & Meeting' : 'Cinema, Aula & Mini Soccer'}
                   </h3>
                   <p className="font-body text-[13px] text-text-muted">
-                    Ruang Cinema (250), Citra 1 &amp; 2, Basement Unit II/V/VII, serta 4 Ruang Meeting khusus Dosen.
+                    {isDosen
+                      ? 'Ruang Cinema, Citra 1 & 2, fasilitas umum, dan 4 Ruang Meeting khusus Dosen.'
+                      : 'Ruang Cinema, Citra, aula, dan Lapangan Mini Soccer dapat dipesan melalui Rektorat.'}
                   </p>
                 </div>
                 <div className="pt-3 border-t border-light-outline-variant flex items-center justify-between">
@@ -653,7 +712,7 @@ export function HomeDashboardClient({
       </section>
 
       {/* Section 3: Pengajuan Aktif Saya */}
-      <section className="w-full max-w-[1200px] mx-auto px-page-margin py-6 pb-12 flex flex-col gap-4">
+      <section className="w-full max-w-300 mx-auto px-page-margin py-6 pb-12 flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <h2 className="font-headline text-[20px] font-bold text-light-on-surface">
             Pengajuan Terbaru Anda

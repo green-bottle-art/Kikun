@@ -1,59 +1,34 @@
 import { cookies } from 'next/headers';
 import { prisma } from './prisma';
+import { getSessionEmail, isValidSessionToken } from './session';
 
 export const SESSION_COOKIE_NAME = 'kikun_session';
 
-export const SIMULATION_ACCOUNTS = [
-  {
-    email: '22.11.4821@students.amikom.ac.id',
-    label: 'Mahasiswa',
-    group: 'pemohon',
-    name: 'Fitra Anom',
-    identifier: '22.11.4821',
-  },
-  {
-    email: 'budi.santoso@amikom.ac.id',
-    label: 'Dosen',
-    group: 'pemohon',
-    name: 'Budi Santoso, M.Kom',
-    identifier: '190302415',
-  },
-  {
-    email: 'admin.daak@amikom.ac.id',
-    label: 'Admin DAAK',
-    group: 'verifikator',
-    name: 'Admin DAAK',
-    identifier: 'DAAK-01',
-  },
-  {
-    email: 'admin.uptlab@amikom.ac.id',
-    label: 'Admin UPT Lab',
-    group: 'verifikator',
-    name: 'Admin UPT Lab',
-    identifier: 'UPTLAB-01',
-  },
-  {
-    email: 'admin.rektorat@amikom.ac.id',
-    label: 'Admin Rektorat',
-    group: 'verifikator',
-    name: 'Admin Rektorat',
-    identifier: 'REKTORAT-01',
-  },
-] as const;
-
 export async function getCurrentUser() {
   const cookieStore = await cookies();
-  const sessionEmail = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const sessionToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
 
-  if (!sessionEmail) {
-    return null;
-  }
+  if (!sessionToken) return null;
+  const sessionEmail = getSessionEmail(sessionToken);
+  if (!sessionEmail) return null;
 
   const user = await prisma.user.findUnique({
     where: { email: sessionEmail },
   });
 
-  return user;
+  if (!user || !isValidSessionToken(sessionToken, user.passwordHash)) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    identifier: user.identifier,
+    role: user.role,
+    unit: user.unit,
+    department: user.department,
+    phone: user.phone,
+    initials: user.initials,
+    facultyId: user.facultyId,
+  };
 }
 
 export function isVerifierRole(role: string): boolean {

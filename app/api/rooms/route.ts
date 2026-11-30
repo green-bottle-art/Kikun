@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getCurrentUser } from '@/lib/auth';
 import { getDayOfWeekFromDate, hasTimeOverlap } from '@/lib/booking-utils';
 import {
   FACILITY_FILTER_OPTIONS,
@@ -9,6 +10,8 @@ import {
 
 export async function GET(req: NextRequest) {
   try {
+    const user = await getCurrentUser();
+    const isMahasiswa = user?.role === 'MAHASISWA';
     const { searchParams } = new URL(req.url);
     const date = searchParams.get('date') || '2026-11-30';
     const startTime = searchParams.get('startTime') || '08:00';
@@ -52,7 +55,11 @@ export async function GET(req: NextRequest) {
       orderBy: [{ category: 'asc' }, { code: 'asc' }],
     });
 
-    const enriched = rooms.map((room) => {
+    const visibleRooms = rooms.filter((room) =>
+      !isMahasiswa || (room.category !== 'LAB_STUDIO' && !room.isDosenOnly)
+    );
+
+    const enriched = visibleRooms.map((room) => {
       const mockConflict = room.schedules.find((s) =>
         hasTimeOverlap(startTime, endTime, s.startTime, s.endTime)
       );
@@ -125,9 +132,8 @@ export async function GET(req: NextRequest) {
         ALL: enriched.length,
         KELAS: enriched.filter((r) => r.category === 'KELAS').length,
         LAB_STUDIO: enriched.filter((r) => r.category === 'LAB_STUDIO').length,
-        FASILITAS_UMUM: enriched.filter(
-          (r) => r.category === 'FASILITAS_UMUM' || r.category === 'MEETING'
-        ).length,
+        FASILITAS_UMUM: enriched.filter((r) => r.category === 'FASILITAS_UMUM').length +
+          enriched.filter((r) => r.category === 'MEETING').length,
       },
       rooms: filtered,
     });

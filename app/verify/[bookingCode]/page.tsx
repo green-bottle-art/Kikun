@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { CheckCircle, XCircle, AlertCircle, Calendar, Clock, Building2, User, QrCode, Shield } from 'lucide-react';
 import { formatIndonesianDate } from '@/lib/booking-utils';
 import Link from 'next/link';
+import { CertificatePreview } from '@/components/CertificatePreview';
 
 interface Props {
   params: Promise<{ bookingCode: string }>;
@@ -66,6 +67,28 @@ export default async function VerifyPage({ params }: Props) {
             <p className="font-bold text-base">{statusCfg.label}</p>
             <p className="text-sm opacity-80 mt-0.5">{statusCfg.desc}</p>
           </div>
+          {booking.status === 'APPROVED' && (
+            <CertificatePreview
+              bookingCode={booking.bookingCode}
+              letterNumber={booking.letterNumber}
+              authority={booking.authority}
+              name={booking.user.name}
+              role={booking.user.role}
+              identifier={booking.user.identifier}
+              department={booking.user.department}
+              phone={booking.user.phone}
+              roomName={booking.room.name}
+              building={booking.room.building}
+              floor={booking.room.floor}
+              purposeTitle={booking.purposeTitle}
+              date={booking.date}
+              startTime={booking.startTime}
+              endTime={booking.endTime}
+              eventCategory={booking.eventCategory}
+              courseClass={booking.courseClass}
+              verifiedAt={booking.verifiedAt}
+            />
+          )}
         </div>
 
         {/* Details */}
