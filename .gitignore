@@ -40,3 +40,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+prisma/dev.db
+prisma/dev.db
+prisma/dev.db
+
+prisma/backup/
+prisma/*.bak
+.env*
