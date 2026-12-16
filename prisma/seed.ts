@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { prisma } from "./prisma.ts";
+import { prisma } from "../lib/prisma.ts";
 import * as XLSX from 'xlsx';
 import * as path from 'path';
 import { hashPassword } from '../lib/password';
