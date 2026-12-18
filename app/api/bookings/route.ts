@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
@@ -11,6 +9,7 @@ import {
   hasTimeOverlap,
   timeToMinutes,
 } from '@/lib/booking-utils';
+import { deleteAttachment, getAttachmentMimeType, uploadAttachment } from '@/lib/storage';
 
 export async function GET(req: NextRequest) {
   try {
@@ -72,7 +71,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const storedAttachmentPaths: string[] = [];
+  const storedAttachmentKeys: string[] = [];
 
   try {
     const user = await getCurrentUser();
@@ -326,24 +325,12 @@ export async function POST(req: NextRequest) {
       size: number;
     }> = [];
     for (const uploadedFile of uploadedFiles) {
-      const extension = path.extname(uploadedFile.name).toLowerCase();
-      const filename = `${randomUUID()}${extension}`;
-      const uploadDirectory = path.join(process.cwd(), 'storage', 'uploads');
-      const filePath = path.join(uploadDirectory, filename);
-      await mkdir(uploadDirectory, { recursive: true });
-      await writeFile(filePath, Buffer.from(await uploadedFile.arrayBuffer()), { flag: 'wx' });
-      storedAttachmentPaths.push(filePath);
-      const mimeTypeByExtension: Record<string, string> = {
-        '.pdf': 'application/pdf',
-        '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-        '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        '.jpg': 'image/jpeg',
-        '.png': 'image/png',
-      };
+      const uploadedAttachment = await uploadAttachment(uploadedFile);
+      storedAttachmentKeys.push(uploadedAttachment.storageKey);
       storedAttachments.push({
         fileName: path.basename(uploadedFile.name).replace(/[\r\n"]/g, '_'),
-        storageKey: `uploads/${filename}`,
-        mimeType: mimeTypeByExtension[extension],
+        storageKey: uploadedAttachment.storageKey,
+        mimeType: getAttachmentMimeType(uploadedFile.name),
         size: uploadedFile.size,
       });
     }
@@ -397,9 +384,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ booking }, { status: 201 });
   } catch (err) {
-    for (const storedAttachmentPath of storedAttachmentPaths) {
+    for (const storedAttachmentKey of storedAttachmentKeys) {
       try {
-        await unlink(storedAttachmentPath);
+        await deleteAttachment(storedAttachmentKey);
       } catch (cleanupError) {
         console.error('Booking attachment cleanup error:', cleanupError);
       }

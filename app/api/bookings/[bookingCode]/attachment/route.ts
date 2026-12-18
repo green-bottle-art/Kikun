@@ -1,8 +1,8 @@
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, isVerifierRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { readAttachment } from '@/lib/storage';
 
 export async function GET(
   _req: NextRequest,
@@ -28,24 +28,19 @@ export async function GET(
     }
 
     const attachmentKey = booking.attachmentUrl;
-    const filenameMatch = attachmentKey?.match(/^uploads\/([0-9a-f-]{36}\.(?:pdf|pptx|docx))$/i);
-    if (!filenameMatch || !booking.attachmentName) {
+    if (!attachmentKey || !booking.attachmentName) {
       return NextResponse.json({ error: 'Dokumen tidak ditemukan.' }, { status: 404 });
     }
 
-    const storedFilename = filenameMatch[1];
-    const filePath = path.join(process.cwd(), 'storage', 'uploads', storedFilename);
-    let file: Buffer;
-    try {
-      file = await readFile(filePath);
-    } catch (err) {
-      if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') {
-        return NextResponse.json({ error: 'Berkas tidak tersedia di penyimpanan.' }, { status: 404 });
-      }
-      throw err;
+    const file = await readAttachment(attachmentKey);
+    if (!file) {
+      return NextResponse.json({ error: 'Berkas tidak tersedia di penyimpanan.' }, { status: 404 });
     }
 
-    const extension = path.extname(storedFilename).toLowerCase();
+    const filename = attachmentKey.startsWith('blob:')
+      ? path.basename(new URL(attachmentKey.slice(5)).pathname)
+      : path.basename(attachmentKey);
+    const extension = path.extname(filename).toLowerCase();
     const contentType =
       extension === '.pdf'
         ? 'application/pdf'

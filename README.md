@@ -33,12 +33,21 @@ Seluruh data kapasitas, luas ruangan, dan rincian fasilitas bersumber dari dokum
 
 * **Framework & Bahasa:** Next.js 15 (App Router), TypeScript, React
 * **Antarmuka & Animasi:** Tailwind CSS, shadcn/ui, Lucide Icons, Framer Motion
-* **Database & ORM:** Prisma ORM dengan SQLite (siap migrasi ke PostgreSQL)
+* **Database & ORM:** Prisma ORM dengan PostgreSQL
 * **Dokumen & Utilitas:** `pdf-lib` (generator surat izin PDF), `qrcode` (QR verifikasi), `xlsx` (parsing data inventaris & ekspor laporan Excel)
 
 
 ## Install
 * npm install
-* echo 'DATABASE_URL="file:./dev.db"' > .env (buat file .env)
+* salin `.env.example` menjadi `.env`
+* isi `DATABASE_URL` dengan koneksi PostgreSQL
 * npx prisma generate
 * npx prisma db push
+* npx tsx prisma/seed.ts
+
+## Deploy ke Vercel
+1. Import repository GitHub `green-bottle-art/Kikun` ke Vercel.
+2. Tambahkan database PostgreSQL (contoh: Neon/Vercel Postgres) dan set `DATABASE_URL`.
+3. Tambahkan Vercel Blob Store dan set `BLOB_READ_WRITE_TOKEN` untuk lampiran.
+4. Untuk seed database pertama kali, set sementara `SEED_DATABASE=true`; setelah berhasil, ubah menjadi `false`.
+5. Deploy. Build menggunakan `npm run vercel-build` dan membuat skema dengan `prisma db push`.

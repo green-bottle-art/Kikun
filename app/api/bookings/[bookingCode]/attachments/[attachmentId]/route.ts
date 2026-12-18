@@ -1,8 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { NextResponse } from 'next/server';
 import { getCurrentUser, isVerifierRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { readAttachment } from '@/lib/storage';
 
 export async function GET(
   request: Request,
@@ -31,22 +30,9 @@ export async function GET(
     }
 
     const attachment = booking.attachments[0];
-    const filenameMatch = attachment.storageKey.match(
-      /^uploads\/([0-9a-f-]{36}\.(?:pdf|pptx|docx|jpg|png))$/i
-    );
-    if (!filenameMatch) {
-      return NextResponse.json({ error: 'Lampiran memiliki lokasi penyimpanan yang tidak valid.' }, { status: 500 });
-    }
-
-    const filePath = path.join(process.cwd(), 'storage', 'uploads', filenameMatch[1]);
-    let file: Buffer;
-    try {
-      file = await readFile(filePath);
-    } catch (error) {
-      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-        return NextResponse.json({ error: 'Berkas tidak tersedia di penyimpanan.' }, { status: 404 });
-      }
-      throw error;
+    const file = await readAttachment(attachment.storageKey);
+    if (!file) {
+      return NextResponse.json({ error: 'Berkas tidak tersedia di penyimpanan.' }, { status: 404 });
     }
 
     const download = new URL(request.url).searchParams.get('download') === '1';
