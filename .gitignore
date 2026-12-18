@@ -20,6 +20,7 @@
 # production
 /build
 /storage/
+prisma/dev.db
 
 # misc
 .DS_Store
