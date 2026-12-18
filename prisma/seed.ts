@@ -1,10 +1,10 @@
-import { PrismaClient } from '@prisma/client';
+//import { PrismaClient } from '@prisma/client';
 import { prisma } from "../lib/prisma";
 import * as XLSX from 'xlsx';
 import * as path from 'path';
 import { hashPassword } from '../lib/password';
 
-const prisma = new PrismaClient();
+//const prisma = new PrismaClient();
 
 function parseArea(val: unknown): number {
   if (typeof val === 'number') return val;

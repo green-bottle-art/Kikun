@@ -1,13 +1,28 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from "@prisma/client";
+import { PrismaLibSQL } from "@prisma/adapter-libsql";
+import { isAbsolute, resolve } from "node:path";
 
-const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined;
-};
+const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
+function createPrismaClient() {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl?.startsWith("file:")) {
+    throw new Error("DATABASE_URL must point to a local SQLite file.");
+  }
+
+  const [databasePath, query] = databaseUrl.slice("file:".length).split("?", 2);
+  const resolvedPath = isAbsolute(databasePath)
+    ? databasePath
+    : resolve(process.cwd(), "prisma", databasePath);
+
+  const adapter = new PrismaLibSQL({
+    url: `file:${resolvedPath}${query ? `?${query}` : ""}`,
   });
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
+  return new PrismaClient({ adapter });
+}
+
+export const prisma = globalForPrisma.prisma ?? createPrismaClient();
+
+if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+``

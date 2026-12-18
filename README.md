@@ -33,7 +33,7 @@ Seluruh data kapasitas, luas ruangan, dan rincian fasilitas bersumber dari dokum
 
 * **Framework & Bahasa:** Next.js 15 (App Router), TypeScript, React
 * **Antarmuka & Animasi:** Tailwind CSS, shadcn/ui, Lucide Icons, Framer Motion
-* **Database & ORM:** Prisma ORM dengan SQLite (siap migrasi ke PostgreSQL)
+* **Database & ORM:** Prisma ORM dengan SQLite lokal (`prisma/dev.db`)
 * **Dokumen & Utilitas:** `pdf-lib` (generator surat izin PDF), `qrcode` (QR verifikasi), `xlsx` (parsing data inventaris & ekspor laporan Excel)
 
 
@@ -42,3 +42,42 @@ Seluruh data kapasitas, luas ruangan, dan rincian fasilitas bersumber dari dokum
 * echo 'DATABASE_URL="file:./dev.db"' > .env (buat file .env)
 * npx prisma generate
 * npx prisma db push
+* npx prisma db seed (opsional; menghapus data lokal yang ada sebelum mengisi data simulasi)
+
+## Panduan Developer
+
+### Menyiapkan lingkungan lokal
+
+Pastikan Node.js dan npm sudah terpasang, lalu jalankan langkah instalasi di atas. Aplikasi menggunakan `DATABASE_URL` berupa file SQLite lokal di folder `prisma/` dan tidak menggunakan `TURSO_DATABASE_URL`. URL `file:./dev.db` menunjuk ke `prisma/dev.db`.
+
+Jalankan server development:
+
+```bash
+npm run dev
+```
+
+Aplikasi tersedia di `http://localhost:3000` dan akan memuat ulang perubahan kode secara otomatis.
+
+### Alur kerja
+
+1. Buat perubahan pada halaman, komponen, API, atau logika di folder yang sesuai.
+2. Jika mengubah `prisma/schema.prisma`, sinkronkan database lokal dengan `npx prisma db push`, lalu perbarui Prisma Client dengan `npx prisma generate`.
+3. Sebelum mengirim perubahan, jalankan pemeriksaan yang sesuai:
+
+   ```bash
+   npm run lint
+   npm run build
+   ```
+
+4. Jangan mengarahkan perintah database development ke database produksi. Cadangkan database sebelum menjalankan perubahan skema pada database yang berisi data.
+
+### Struktur kode
+
+| Lokasi | Isi |
+| :--- | :--- |
+| `app/` | Halaman, layout, dan API routes Next.js |
+| `components/` | Komponen antarmuka yang digunakan ulang |
+| `lib/` | Logika bersama, autentikasi, Prisma, dan utilitas |
+| `prisma/schema.prisma` | Model dan relasi database |
+| `prisma/migrations/` | Riwayat migrasi database |
+| `public/` | Aset statis seperti gambar dan ikon |
